@@ -2,6 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { auth, db } from './firebase/config';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { collection, query, onSnapshot, orderBy, doc, where } from 'firebase/firestore';
+import { registerSW } from 'virtual:pwa-register'
+
+
 
 // Componenti shadcn
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -25,6 +28,16 @@ export default function App() {
   const [settings, setSettings] = useState(null); // Stato per le impostazioni
   const [activeTab, setActiveTab] = useState('dashboard');
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const updateSW = registerSW({
+  onNeedRefresh() {
+    if (confirm('Nuovo contenuto disponibile. Vuoi aggiornare?')) {
+      updateSW(true)
+    }
+  },
+  onOfflineReady() {
+    console.log('App pronta per l\'uso offline!')
+  },
+})
 
   // 1. Gestione Autenticazione
   useEffect(() => {
