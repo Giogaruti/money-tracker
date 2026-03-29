@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { auth, db } from './firebase/config';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { collection, query, onSnapshot, orderBy, doc } from 'firebase/firestore';
+import { collection, query, onSnapshot, orderBy, doc, where } from 'firebase/firestore';
 
 // Componenti shadcn
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -39,7 +39,7 @@ export default function App() {
   useEffect(() => {
     if (user) {
       // Fetch Transazioni
-      const q = query(collection(db, "transactions"), orderBy("date", "desc"));
+      const q = query(collection(db, "transactions"), where("userId", "==", user.uid), orderBy("date", "desc"));
       const unsubTrans = onSnapshot(q, (snapshot) => {
         setTransactions(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
       });
@@ -82,18 +82,18 @@ export default function App() {
             label="Movimenti" 
             active={activeTab === 'list'} 
             onClick={() => setActiveTab('list')} 
+          /> 
+          <NavItem 
+            icon={PieChart} 
+            label="Analisi" 
+            active={activeTab === 'stats'} 
+            onClick={() => setActiveTab('stats')} 
           />
           <NavItem 
             icon={Landmark} 
             label="Patrimonio" 
             active={activeTab === 'patrimonio'} 
             onClick={() => setActiveTab('patrimonio')} 
-          />
-          <NavItem 
-            icon={PieChart} 
-            label="Analisi" 
-            active={activeTab === 'stats'} 
-            onClick={() => setActiveTab('stats')} 
           />
           <NavItem 
             icon={SettingsIcon} 

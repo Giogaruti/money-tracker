@@ -8,8 +8,20 @@ import {
   Zap, Calendar, TrendingDown, TrendingUp, BarChart3, 
   MousePointerClick, CheckCircle2, History, Heart, HelpCircle 
 } from "lucide-react";
+import { getAuth } from 'firebase/auth';
 
 export default function Dashboard({ transactions, settings }) {
+  const auth = getAuth();
+  const user = auth.currentUser;
+
+  // --- 📅 LOGICA TEMPORALE ---
+  const oggi = new Date();
+  const meseCorrente = oggi.getMonth();
+  const annoCorrente = oggi.getFullYear();
+  const ultimoGiornoMese = new Date(oggi.getFullYear(), oggi.getMonth() + 1, 0).getDate();
+  const giorniRimanenti = ultimoGiornoMese - oggi.getDate() + 1;
+
+  
   // --- DEFAULT SETTINGS (Fallback se non ancora caricati) ---
   const config = useMemo(() => ({
     monthlyBudget: settings?.monthlyBudget || 400,
@@ -17,26 +29,34 @@ export default function Dashboard({ transactions, settings }) {
     votoSoglie: settings?.votoSoglie || { S: 0, A: 0.8, B: 1.2 }
   }), [settings]);
 
+  
+
+  const currentMonthTransactions = useMemo(() => {
+    return transactions.filter(t => {
+      const d = t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date(t.date);
+      // Filtro per mese/anno e per sicurezza verifichiamo l'userId se Firestore non l'ha già fatto
+      return d.getMonth() === meseCorrente && 
+             d.getFullYear() === annoCorrente && 
+             t.userId === user?.uid;
+    });
+  }, [transactions, user, meseCorrente, annoCorrente]);
+
   // --- 🧮 LOGICA DI COMPENSAZIONE (NETTING) ---
   const { totalExpenses, expensesData, totalGrossExpenses } = useMemo(() => {
-    const exps = transactions.filter(t => t.type === 'expense');
-    const incs = transactions.filter(t => t.type === 'income');
+    const exps = currentMonthTransactions.filter(t => t.type === 'expense');
+    const incs = currentMonthTransactions.filter(t => t.type === 'income');
     
     const sumExps = exps.reduce((acc, curr) => acc + curr.amount, 0);
     const sumIncs = incs.reduce((acc, curr) => acc + curr.amount, 0);
     
     return { 
-      totalExpenses: sumExps - sumIncs, // Spesa netta (per budget e grafico)
+      totalExpenses: sumExps - sumIncs, 
       expensesData: exps,
-      totalGrossExpenses: sumExps     // Spesa lorda (per indice felicità)
+      totalGrossExpenses: sumExps
     };
-  }, [transactions]);
+  }, [currentMonthTransactions]);
 
-  // --- 📅 LOGICA TEMPORALE ---
-  const oggi = new Date();
-  const ultimoGiornoMese = new Date(oggi.getFullYear(), oggi.getMonth() + 1, 0).getDate();
-  const giorniRimanenti = ultimoGiornoMese - oggi.getDate() + 1;
-
+  
   // --- 🎯 CONFIGURAZIONE BUDGET DINAMICA ---
   const monthlyBudget = config.monthlyBudget; 
   const budgetRimanente = monthlyBudget - totalExpenses;

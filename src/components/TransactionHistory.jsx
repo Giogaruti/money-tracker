@@ -17,6 +17,7 @@ import {
   Search, ArrowUpDown, Calendar as CalendarIcon, X, CalendarDays, ChevronDown 
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { getAuth } from 'firebase/auth';
 
 export default function TransactionHistory({ transactions }) {
   const [search, setSearch] = useState("");
@@ -26,9 +27,14 @@ export default function TransactionHistory({ transactions }) {
   const [date, setDate] = useState(null); // Stato per il calendario
   const [sortConfig, setSortConfig] = useState("date-desc");
 
+  const auth = getAuth();
+  const user = auth.currentUser;
+
   // --- 🧹 LOGICA FILTRI ---
   const filteredTransactions = useMemo(() => {
     return transactions.filter((t) => {
+      if (t.userId !== user?.uid) return false;
+
       const tDate = t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date(t.date);
       const matchesSearch = t.label.toLowerCase().includes(search.toLowerCase());
       const matchesCategory = filterCategory === "all" || t.category === filterCategory;
@@ -56,7 +62,9 @@ export default function TransactionHistory({ transactions }) {
   }, [transactions, search, filterCategory, filterType, filterMonth, date, sortConfig]);
 
   const availableMonths = useMemo(() => {
-    const months = transactions.map(t => {
+    const months = transactions
+    .filter(t => t.userId === user?.uid)
+    .map(t => {
       const d = t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date(t.date);
       return {
         id: `${d.getMonth()}-${d.getFullYear()}`,

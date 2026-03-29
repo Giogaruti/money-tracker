@@ -25,7 +25,10 @@ export default function Settings({ userId }) {
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
 
+
+
   useEffect(() => {
+    if (!userId) return;
     const fetchSettings = async () => {
       const docRef = doc(db, "settings", userId);
       const docSnap = await getDoc(docRef);

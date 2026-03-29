@@ -8,6 +8,7 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { getAuth } from 'firebase/auth';
 
 const categoriesData = {
   expense: [
@@ -34,24 +35,39 @@ export default function AddTransaction({ onComplete }) {
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [loading, setLoading] = useState(false);
 
+  const auth = getAuth()
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!amount || !label) return;
+    const user = auth.currentUser; // <--- RECUPERA UTENTE LOGGATO
+
+    if (!amount || !label || !user) {
+      if (!user) console.error("Devi essere loggato per aggiungere dati.");
+      return;
+    }
+
     setLoading(true);
     try {
       const selectedDate = new Date(date);
       const oraCorrente = new Date();
       selectedDate.setHours(oraCorrente.getHours(), oraCorrente.getMinutes());
+
       await addDoc(collection(db, "transactions"), {
         amount: parseFloat(amount),
         label: label,
         category: cat,
         date: Timestamp.fromDate(selectedDate),
-        type: type
+        type: type,
+        userId: user.uid // <--- ASSOCIAZIONE FONDAMENTALE ALL'UID
       });
+
       if (onComplete) onComplete();
+      
+      // Reset campi dopo successo
+      setAmount('');
+      setLabel('');
     } catch (error) {
-      console.error("Errore:", error);
+      console.error("Errore durante il salvataggio:", error);
     } finally {
       setLoading(false);
     }
@@ -106,7 +122,7 @@ export default function AddTransaction({ onComplete }) {
           <div className="w-full">
             <Label className="text-[9px] font-black uppercase text-slate-400 mb-1 block">Descrizione</Label>
             <Input 
-              placeholder="Cosa hai pagato?" 
+              placeholder="Causale" 
               className="bg-slate-50 border-none h-10 font-bold rounded-xl text-xs w-full"
               value={label} onChange={(e) => setLabel(e.target.value)}
             />

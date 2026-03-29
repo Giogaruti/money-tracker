@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Utensils, Home, Car, ShoppingBag, Heart, Wallet, ArrowDownRight, ArrowUpRight } from "lucide-react";
+import { getAuth } from 'firebase/auth';
 
 const categoryConfig = {
   casa: { icon: Home, color: 'text-blue-500', bg: 'bg-blue-50' },
@@ -14,6 +15,9 @@ const categoryConfig = {
 };
 
 export default function TransactionList({ transactions }) {
+  const auth = getAuth();
+  const user = auth.currentUser;
+  const userTransactions = transactions.filter(t => t.userId === user?.uid);
   return (
     <Card className="border-none shadow-lg">
       <CardHeader className="flex flex-row items-center justify-between">
