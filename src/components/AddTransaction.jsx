@@ -21,6 +21,7 @@ const categoriesData = {
     { id: 'altro', label: 'Altro', icon: HelpCircle, color: 'text-amber-500' },
   ],
   income: [
+    { id: 'stipendio', label: 'Stipendio', icon: RefreshCcw, color: 'text-orange-500' },
     { id: 'rimborso', label: 'Rimborso', icon: RefreshCcw, color: 'text-blue-500' },
     { id: 'regalo', label: 'Regalo', icon: Gift, color: 'text-emerald-500' },
     { id: 'altro', label: 'Altro', icon: HelpCircle, color: 'text-amber-500' },
