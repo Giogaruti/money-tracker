@@ -3,7 +3,7 @@ import { db } from '../firebase/config';
 import { collection, addDoc, Timestamp } from 'firebase/firestore';
 import { 
   Utensils, Home, Car, ShoppingBag, Heart, 
-  Gift, RefreshCcw, Coffee, Ticket, HelpCircle
+  Gift, RefreshCcw, Coffee, Ticket, HelpCircle, Banknote
 } from 'lucide-react';
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -21,7 +21,7 @@ const categoriesData = {
     { id: 'altro', label: 'Altro', icon: HelpCircle, color: 'text-amber-500' },
   ],
   income: [
-    { id: 'stipendio', label: 'Stipendio', icon: RefreshCcw, color: 'text-orange-500' },
+    { id: 'stipendio', label: 'Stipendio', icon: Banknote, color: 'text-orange-500' },
     { id: 'rimborso', label: 'Rimborso', icon: RefreshCcw, color: 'text-blue-500' },
     { id: 'regalo', label: 'Regalo', icon: Gift, color: 'text-emerald-500' },
     { id: 'altro', label: 'Altro', icon: HelpCircle, color: 'text-amber-500' },
