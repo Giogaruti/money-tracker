@@ -70,29 +70,53 @@ export default function Dashboard({ transactions, settings }) {
   }, [transactions, user, meseCorrente, annoCorrente]);
 
   // --- 🧮 LOGICA DI COMPENSAZIONE (NETTING) ---
-  const { totalExpenses, expensesData, totalGrossExpenses } = useMemo(() => {
-    const exps = currentMonthTransactions.filter((t) => t.type === "expense");
-    const incs = currentMonthTransactions.filter((t) => t.type === "income");
+  const {
+    saldoTotale,
+    totalExpensesMonth,
+    totalGrossExpensesMonth,
+    expensesDataMonth,
+    allExps,
+    allIncs
+  } = useMemo(() => {
+    // 1. Calcolo Saldo di Sempre (Tutte le transazioni dell'utente)
+    const allExps = transactions.filter(
+      (t) => t.type === "expense" && t.userId === user?.uid,
+    );
+    const allIncs = transactions.filter(
+      (t) => t.type === "income" && t.userId === user?.uid,
+    );
+    const sumAllExps = allExps.reduce((acc, curr) => acc + curr.amount, 0);
+    const sumAllIncs = allIncs.reduce((acc, curr) => acc + curr.amount, 0);
 
-    const sumExps = exps.reduce((acc, curr) => acc + curr.amount, 0);
-    const sumIncs = incs.reduce((acc, curr) => acc + curr.amount, 0);
+    // 2. Calcolo Mensile (Solo mese corrente per il budget)
+    const monthExps = currentMonthTransactions.filter(
+      (t) => t.type === "expense",
+    );
+    const monthIncs = currentMonthTransactions.filter(
+      (t) => t.type === "income",
+    );
+    const sumMonthExps = monthExps.reduce((acc, curr) => acc + curr.amount, 0);
+    const sumMonthIncs = monthIncs.reduce((acc, curr) => acc + curr.amount, 0);
 
     return {
-      totalExpenses: sumExps - sumIncs,
-      expensesData: exps,
-      totalGrossExpenses: sumExps,
+      saldoTotale: sumAllIncs - sumAllExps, // Entrate Totali - Uscite Totali
+      totalExpensesMonth: sumMonthExps - sumMonthIncs, // Netto mensile
+      totalGrossExpensesMonth: sumMonthExps, // Uscite lorde del mese (per la barra progress)
+      expensesDataMonth: monthExps,
+      allExps: sumAllExps,
+      allIncs: sumAllIncs,
     };
-  }, [currentMonthTransactions]);
+  }, [transactions, currentMonthTransactions, user]);
 
   // --- 🎯 CONFIGURAZIONE BUDGET DINAMICA ---
   const monthlyBudget = config.monthlyBudget;
-  const budgetRimanente = monthlyBudget - totalExpenses;
+  const budgetRimanente = monthlyBudget - totalExpensesMonth;
   const budgetGiornalieroSostenibile = (
     budgetRimanente / giorniRimanenti
   ).toFixed(2);
   const progressPercent = Math.max(
     0,
-    Math.min((totalExpenses / monthlyBudget) * 100, 100),
+    Math.min((totalGrossExpensesMonth / monthlyBudget) * 100, 100),
   );
 
   // --- ⭐ WIDGET: VOTO GIORNATA (DINAMICO) ---
@@ -171,9 +195,9 @@ export default function Dashboard({ transactions, settings }) {
   // --- ❤️ INDICE FELICITÀ (DINAMICO) ---
   const indiceFelicita = useMemo(() => {
     // Se non ho speso nulla in totale (lordo), la felicità è 0
-    if (totalGrossExpenses <= 0) return 0;
+    if (totalGrossExpensesMonth <= 0) return 0;
 
-    const spesaPassioni = expensesData.reduce((acc, t) => {
+    const spesaPassioni = expensesDataMonth.reduce((acc, t) => {
       // Pulizia categoria della transazione (rimuove emoji e spazi)
       const cleanCat = t.category
         ? t.category
@@ -189,32 +213,35 @@ export default function Dashboard({ transactions, settings }) {
     }, 0);
 
     // Rapporto tra spesa passioni e spesa totale lorda
-    const percentuale = (spesaPassioni / totalGrossExpenses) * 100;
+    const percentuale = (spesaPassioni / totalGrossExpensesMonth) * 100;
 
     return Math.min(percentuale, 100).toFixed(0);
-  }, [expensesData, totalGrossExpenses, config]);
+  }, [expensesDataMonth, totalGrossExpensesMonth, config]);
 
   // --- 🏅 NO SPEND DAYS & FREQUENZA ---
   const statsAbitudini = useMemo(() => {
     const giorniConSpese = new Set(
-      expensesData.map((t) => new Date(t.date?.seconds * 1000).toDateString()),
+      expensesDataMonth.map((t) =>
+        new Date(t.date?.seconds * 1000).toDateString(),
+      ),
     ).size;
     return {
       noSpendDays: oggi.getDate() - giorniConSpese,
-      frequenza: expensesData.length,
+      frequenza: expensesDataMonth.length,
     };
-  }, [expensesData]);
+  }, [expensesDataMonth]);
 
   const suggerimenti = useMemo(() => {
     const frequenti = ["cibo", "trasporti"];
-    return expensesData
+    return expensesDataMonth
       .filter((t) => frequenti.includes(t.category))
       .slice(0, 1);
-  }, [expensesData]);
+  }, [expensesDataMonth]);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500 pb-10">
       {/* 🏦 HEADER: SALDO & BUDGET */}
+      {/* 🏦 HEADER: SALDO ALL-TIME & BUDGET MENSILE */}
       <div className="space-y-4">
         <Card className="border-none shadow-2xl bg-slate-900 text-white rounded-[2.5rem] overflow-hidden relative p-8">
           <div className="absolute top-0 right-0 p-8 opacity-10">
@@ -222,59 +249,54 @@ export default function Dashboard({ transactions, settings }) {
           </div>
 
           <div className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-6">
-            {/* SEZIONE 1: SALDO TOTALE */}
+            {/* SEZIONE 1: SALDO DI SEMPRE (ALL-TIME) */}
             <div>
               <p className="text-slate-400 text-[10px] font-black uppercase tracking-[0.2em] mb-2">
-                Saldo Disponibile
+                Saldo Totale
               </p>
               <div className="flex items-baseline gap-2">
-                <span   
-                  className={`text-6xl font-black tracking-tighter ${totalExpenses < 0 ? "text-emerald-400" : "text-white"}`}
+                <span
+                  className={`text-6xl font-black tracking-tighter ${saldoTotale >= 0 ? "text-emerald-400" : "text-rose-400"}`}
                 >
-                  €{(-totalExpenses).toLocaleString("it-IT")}
+                  €{saldoTotale.toLocaleString("it-IT")}
                 </span>
               </div>
             </div>
 
-            {/* SEZIONE 2: MINI STATS USCITE/ENTRATE */}
+            {/* SEZIONE 2: STATS VELOCI DEL MESE */}
             <div className="flex gap-6 border-l border-slate-800 pl-6">
+              <div>
+                <p className="text-slate-500 text-[8px] font-black uppercase mb-1">
+                  Uscite {oggi.toLocaleDateString("it-IT", { month: "short" })}
+                </p>
+                <p className="text-red-400 font-black text-lg">-€{allExps}</p>
+              </div>
               <div>
                 <p className="text-slate-500 text-[8px] font-black uppercase mb-1">
                   Entrate
                 </p>
-                <p className="text-emerald-400 font-black text-lg">
-                  +€
-                  {(totalGrossExpenses - totalExpenses).toLocaleString("it-IT")}
-                </p>
-              </div>
-              <div>
-                <p className="text-slate-500 text-[8px] font-black uppercase mb-1">
-                  Uscite
-                </p>
-                <p className="text-rose-400 font-black text-lg">
-                  -€{totalGrossExpenses.toLocaleString("it-IT")}
-                </p>
+                <p className="text-green-400 font-black text-lg">+€{allIncs}</p>
               </div>
             </div>
           </div>
 
-          {/* SEZIONE 3: PROGRESSO SPESE VS BUDGET */}
+          {/* SEZIONE 3: BARRA PROGRESSO (SOLO MENSILE) */}
           <div className="mt-10 pt-6 border-t border-slate-800/50">
             <div className="flex justify-between items-end mb-3">
               <div>
                 <p className="text-slate-400 text-[9px] font-black uppercase tracking-widest mb-1">
-                  Limiti Uscite
+                  Disciplina Mensile
                 </p>
                 <p className="text-xs font-bold">
-                  €{totalGrossExpenses.toLocaleString("it-IT")}{" "}
-                  <span className="text-slate-500">spesi di</span> €
+                  €{totalGrossExpensesMonth.toLocaleString("it-IT")}{" "}
+                  <span className="text-slate-500">spesi su target di</span> €
                   {monthlyBudget}
                 </p>
               </div>
               <Badge
                 className={`rounded-lg font-black text-[10px] ${progressPercent > 90 ? "bg-rose-500" : "bg-blue-600"}`}
               >
-                {progressPercent.toFixed(0)}% DEL BUDGET
+                {progressPercent.toFixed(0)}% UTILIZZATO
               </Badge>
             </div>
 
