@@ -28,7 +28,7 @@ const categoriesData = {
   ]
 };
 
-export default function AddTransaction({ onComplete }) {
+export default function AddTransaction({ onComplete, vacationId }) {
   const [type, setType] = useState('expense');
   const [amount, setAmount] = useState('');
   const [label, setLabel] = useState('');
@@ -53,14 +53,21 @@ export default function AddTransaction({ onComplete }) {
       const oraCorrente = new Date();
       selectedDate.setHours(oraCorrente.getHours(), oraCorrente.getMinutes());
 
-      await addDoc(collection(db, "transactions"), {
+      const transactionData = {
         amount: parseFloat(amount),
         label: label,
         category: cat,
         date: Timestamp.fromDate(selectedDate),
         type: type,
-        userId: user.uid // <--- ASSOCIAZIONE FONDAMENTALE ALL'UID
-      });
+        userId: user.uid
+      };
+
+      // Se il componente riceve l'ID di una vacanza, lo aggiunge al salvataggio
+      if (vacationId) {
+        transactionData.vacationId = vacationId;
+      }
+
+      await addDoc(collection(db, "transactions"), transactionData);
 
       if (onComplete) onComplete();
       

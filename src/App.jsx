@@ -19,7 +19,11 @@ import AdvancedAnalytics from './components/AdvancedAnalytics';
 import Patrimonio from './components/Patrimonio';
 import TransactionHistory from './components/TransactionHistory';
 import Settings from './components/Settings'; // Nuovo import
-import { Wallet, LogOut, LayoutDashboard, Plus, PieChart, Landmark, List, Settings as SettingsIcon } from 'lucide-react';
+import Vacanze from './components/Vacanze';
+import Abbonamenti from './components/Abbonamenti';
+import Obiettivi from './components/Obiettivi';
+import Trofei from './components/Trofei';
+import { Wallet, LogOut, LayoutDashboard, Plus, PieChart, Landmark, List, Settings as SettingsIcon, Palmtree, Repeat, Target, Award } from 'lucide-react';
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -96,12 +100,36 @@ export default function App() {
             active={activeTab === 'list'} 
             onClick={() => setActiveTab('list')} 
           /> 
+          <NavItem
+  icon={Palmtree}
+  label="Vacanze"
+  active={activeTab === 'vacanze'}
+  onClick={() => setActiveTab('vacanze')}
+/>
           <NavItem 
             icon={PieChart} 
             label="Analisi" 
             active={activeTab === 'stats'} 
             onClick={() => setActiveTab('stats')} 
           />
+          <NavItem
+  icon={Repeat}
+  label="Fissi"
+  active={activeTab === 'abbonamenti'}
+  onClick={() => setActiveTab('abbonamenti')}
+/>
+<NavItem
+  icon={Target}
+  label="Obiettivi"
+  active={activeTab === 'obiettivi'}
+  onClick={() => setActiveTab('obiettivi')}
+/>
+<NavItem
+  icon={Award}
+  label="Trofei"
+  active={activeTab === 'trofei'}
+  onClick={() => setActiveTab('trofei')}
+/>
           <NavItem 
             icon={Landmark} 
             label="Patrimonio" 
@@ -169,6 +197,12 @@ export default function App() {
 
         {activeTab === 'list' && <TransactionHistory transactions={transactions} />}
 
+        {activeTab === 'vacanze' && (
+  <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <Vacanze transactions={transactions} />
+  </div>
+)}
+
         {activeTab === 'patrimonio' && (
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
             <Patrimonio transactions={transactions} />
@@ -180,7 +214,21 @@ export default function App() {
             <AdvancedAnalytics transactions={transactions} />
           </div>
         )}
-
+{activeTab === 'abbonamenti' && (
+  <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <Abbonamenti />
+  </div>
+)}
+{activeTab === 'obiettivi' && (
+  <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <Obiettivi transactions={transactions} />
+  </div>
+)}
+{activeTab === 'trofei' && (
+  <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <Trofei transactions={transactions} settings={settings} />
+  </div>
+)}
         {activeTab === 'settings' && (
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
             <Settings userId={user.uid} />

@@ -1,6 +1,7 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+
 import {
   LineChart,
   Line,
@@ -23,11 +24,14 @@ import {
   HelpCircle,
 } from "lucide-react";
 import { getAuth } from "firebase/auth";
+import { collection, query, where, onSnapshot } from "firebase/firestore";
+import { db } from '../firebase/config';
 import { Badge } from "@/components/ui/badge";
 
 export default function Dashboard({ transactions, settings }) {
   const auth = getAuth();
   const user = auth.currentUser;
+  const [subscriptions, setSubscriptions] = useState([]);
 
   // --- 📅 LOGICA TEMPORALE ---
   const oggi = new Date();
@@ -109,7 +113,11 @@ export default function Dashboard({ transactions, settings }) {
   }, [transactions, currentMonthTransactions, user]);
 
   // --- 🎯 CONFIGURAZIONE BUDGET DINAMICA ---
-  const monthlyBudget = config.monthlyBudget;
+  const totalMonthlyImpact = subscriptions.reduce((acc, sub) => {
+  return acc + (sub.cycle === 'annuale' ? sub.amount / 12 : sub.amount);
+}, 0);
+
+const monthlyBudget = config.monthlyBudget - totalMonthlyImpact;
   const budgetRimanente = monthlyBudget - totalExpensesMonth;
   const budgetGiornalieroSostenibile = (
     budgetRimanente / giorniRimanenti
@@ -237,6 +245,15 @@ export default function Dashboard({ transactions, settings }) {
       .filter((t) => frequenti.includes(t.category))
       .slice(0, 1);
   }, [expensesDataMonth]);
+
+  useEffect(() => {
+  if (!user) return;
+  const q = query(collection(db, "subscriptions"), where("userId", "==", user.uid));
+  const unsubscribe = onSnapshot(q, (snapshot) => {
+    setSubscriptions(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+  });
+  return unsubscribe;
+}, [user]);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500 pb-10">

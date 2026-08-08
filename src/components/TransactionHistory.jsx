@@ -1,4 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { db } from '../firebase/config';
+import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { 
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow 
 } from "@/components/ui/table";
@@ -14,7 +16,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { format } from "date-fns";
 import { it } from "date-fns/locale";
 import { 
-  Search, ArrowUpDown, Calendar as CalendarIcon, X, CalendarDays, ChevronDown 
+  Search, Calendar as CalendarIcon, X, ChevronDown, Palmtree 
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getAuth } from 'firebase/auth';
@@ -24,32 +26,44 @@ export default function TransactionHistory({ transactions }) {
   const [filterCategory, setFilterCategory] = useState("all");
   const [filterType, setFilterType] = useState("all");
   const [filterMonth, setFilterMonth] = useState("all");
-  const [date, setDate] = useState(null); // Stato per il calendario
+  const [filterVacation, setFilterVacation] = useState("all"); // Nuovo stato filtro vacanze
+  const [date, setDate] = useState(null);
   const [sortConfig, setSortConfig] = useState("date-desc");
+  const [vacations, setVacations] = useState([]); // Stato per salvare la lista delle vacanze
 
   const auth = getAuth();
   const user = auth.currentUser;
 
-  // --- 🧹 LOGICA FILTRI ---
+  // Caricamento dinamico delle vacanze
+  useEffect(() => {
+    if (!user) return;
+    const q = query(collection(db, "vacations"), where("userId", "==", user.uid));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setVacations(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    });
+    return unsubscribe;
+  }, [user]);
+
+  // Logica Filtri
   const filteredTransactions = useMemo(() => {
     return transactions.filter((t) => {
       if (t.userId !== user?.uid) return false;
-
       const tDate = t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date(t.date);
       const matchesSearch = t.label.toLowerCase().includes(search.toLowerCase());
       const matchesCategory = filterCategory === "all" || t.category === filterCategory;
       const matchesType = filterType === "all" || t.type === filterType;
+      // Controllo sul nuovo filtro vacanza
+      const matchesVacation = filterVacation === "all" || t.vacationId === filterVacation;
       
       let matchesDate = true;
       if (date) {
-        // Confronto anno-mese-giorno
         matchesDate = tDate.toDateString() === date.toDateString();
       } else if (filterMonth !== "all") {
         const monthYear = `${tDate.getMonth()}-${tDate.getFullYear()}`;
         matchesDate = monthYear === filterMonth;
       }
       
-      return matchesSearch && matchesCategory && matchesType && matchesDate;
+      return matchesSearch && matchesCategory && matchesType && matchesDate && matchesVacation;
     }).sort((a, b) => {
       const dateA = a.date?.seconds || new Date(a.date).getTime() / 1000;
       const dateB = b.date?.seconds || new Date(b.date).getTime() / 1000;
@@ -59,7 +73,7 @@ export default function TransactionHistory({ transactions }) {
       if (sortConfig === "amount-asc") return a.amount - b.amount;
       return 0;
     });
-  }, [transactions, search, filterCategory, filterType, filterMonth, date, sortConfig]);
+  }, [transactions, search, filterCategory, filterType, filterMonth, date, sortConfig, filterVacation]);
 
   const availableMonths = useMemo(() => {
     const months = transactions
@@ -72,11 +86,15 @@ export default function TransactionHistory({ transactions }) {
       };
     });
     return Array.from(new Set(months.map(m => m.id))).map(id => months.find(m => m.id === id));
-  }, [transactions]);
+  }, [transactions, user]);
 
   const resetFilters = () => {
-    setSearch(""); setFilterCategory("all"); setFilterType("all");
-    setFilterMonth("all"); setDate(null);
+    setSearch(""); 
+    setFilterCategory("all"); 
+    setFilterType("all");
+    setFilterMonth("all"); 
+    setDate(null);
+    setFilterVacation("all"); // Resetta anche la vacanza
   };
 
   return (
@@ -87,7 +105,7 @@ export default function TransactionHistory({ transactions }) {
           <p className="text-slate-500 text-[10px] font-bold uppercase tracking-widest text-left">Storico Movimenti Finanziari</p>
         </div>
         <div className="flex items-center gap-3">
-          {(date || filterMonth !== "all" || search !== "" || filterCategory !== "all") && (
+          {(date || filterMonth !== "all" || search !== "" || filterCategory !== "all" || filterVacation !== "all") && (
             <button onClick={resetFilters} className="text-[10px] font-black uppercase text-rose-500 flex items-center gap-1 hover:opacity-70 transition-all">
               <X size={12} /> Reset Filtri
             </button>
@@ -98,8 +116,8 @@ export default function TransactionHistory({ transactions }) {
         </div>
       </header>
 
-      {/* --- BARRA FILTRI CON CALENDARIO --- */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 mb-6 bg-white p-2 rounded-2xl border border-slate-100 shadow-sm">
+      {/* --- BARRA FILTRI --- */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2 mb-6 bg-white p-2 rounded-2xl border border-slate-100 shadow-sm">
         
         {/* Ricerca */}
         <div className="relative">
@@ -107,7 +125,7 @@ export default function TransactionHistory({ transactions }) {
           <Input placeholder="Cerca..." className="pl-9 h-10 text-xs border-none bg-slate-50 rounded-xl font-medium" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
 
-        {/* 📅 CALENDARIO POPOVER */}
+        {/* Calendario Popover */}
         <Popover>
           <PopoverTrigger asChild>
             <button className={cn(
@@ -115,7 +133,7 @@ export default function TransactionHistory({ transactions }) {
               date ? "bg-blue-600 text-white" : "bg-slate-50 text-slate-500"
             )}>
               <CalendarIcon size={14} />
-              {date ? format(date, "dd MMM yyyy", { locale: it }) : "Scegli Giorno"}
+              {date ? format(date, "dd MMM yyyy", { locale: it }) : "Giorno"}
               <ChevronDown size={12} className="ml-auto opacity-50" />
             </button>
           </PopoverTrigger>
@@ -138,6 +156,19 @@ export default function TransactionHistory({ transactions }) {
           <SelectContent className="rounded-xl border-none shadow-2xl">
             <SelectItem value="all" className="text-xs font-bold">Tutti i mesi</SelectItem>
             {availableMonths.map(m => <SelectItem key={m.id} value={m.id} className="text-xs font-bold capitalize">{m.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+
+        {/* Vacanza */}
+        <Select value={filterVacation} onValueChange={setFilterVacation}>
+          <SelectTrigger className="h-10 text-[10px] font-black uppercase border-none bg-emerald-50 text-emerald-700 rounded-xl">
+            <SelectValue placeholder="Vacanza" />
+          </SelectTrigger>
+          <SelectContent className="rounded-xl border-none shadow-2xl">
+            <SelectItem value="all" className="text-xs font-bold">Tutte (Standard)</SelectItem>
+            {vacations.map(v => (
+              <SelectItem key={v.id} value={v.id} className="text-xs font-bold capitalize">{v.name}</SelectItem>
+            ))}
           </SelectContent>
         </Select>
 
@@ -174,13 +205,14 @@ export default function TransactionHistory({ transactions }) {
           <SelectContent className="rounded-xl border-none shadow-2xl">
             <SelectItem value="date-desc" className="text-xs font-bold">Più Recenti</SelectItem>
             <SelectItem value="date-asc" className="text-xs font-bold">Meno Recenti</SelectItem>
-            <SelectItem value="amount-desc" className="text-xs font-bold">Importo ↑</SelectItem>
-            <SelectItem value="amount-asc" className="text-xs font-bold">Importo ↓</SelectItem>
+            <SelectItem value="amount-desc" className="text-xs font-bold">Importo ⬆</SelectItem>
+            <SelectItem value="amount-asc" className="text-xs font-bold">Importo ⬇</SelectItem>
           </SelectContent>
         </Select>
+
       </div>
 
-      {/* --- TABELLA PULITA --- */}
+      {/* --- TABELLA --- */}
       <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
         <Table>
           <TableHeader className="bg-slate-50/50">
@@ -197,8 +229,11 @@ export default function TransactionHistory({ transactions }) {
                 <TableCell className="pl-6 text-[10px] font-bold text-slate-400">
                    {new Date(t.date?.seconds * 1000 || t.date).toLocaleDateString('it-IT')}
                 </TableCell>
-                <TableCell className="text-xs font-bold text-slate-800 tracking-tight">
+                <TableCell className="text-xs font-bold text-slate-800 tracking-tight flex items-center">
                   {t.label}
+                  {t.vacationId && (
+                    <Palmtree size={12} className="ml-2 text-emerald-500 flex-shrink-0" title="Spesa Vacanza" />
+                  )}
                 </TableCell>
                 <TableCell>
                   <Badge variant="secondary" className="text-[8px] font-black uppercase bg-slate-100 text-slate-400 border-none px-2 py-0.5 rounded-md">
@@ -206,7 +241,7 @@ export default function TransactionHistory({ transactions }) {
                   </Badge>
                 </TableCell>
                 <TableCell className={`text-right pr-6 text-xs font-black ${t.type === 'income' ? 'text-emerald-500' : 'text-slate-900'}`}>
-                  {t.type === 'income' ? '+' : '-'} €{t.amount.toLocaleString('it-IT', { minimumFractionDigits: 2 })}
+                  {t.type === 'income' ? '+' : '-'} € {t.amount.toLocaleString('it-IT', { minimumFractionDigits: 2 })}
                 </TableCell>
               </TableRow>
             ))}
