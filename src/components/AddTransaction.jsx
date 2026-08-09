@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { db } from '../firebase/config';
-import { collection, addDoc, Timestamp } from 'firebase/firestore';
+import { collection, addDoc, Timestamp, updateDoc, doc } from 'firebase/firestore';
 import { 
   Utensils, Home, Car, ShoppingBag, Heart, 
   Gift, RefreshCcw, Coffee, Ticket, HelpCircle, Banknote
@@ -28,15 +28,14 @@ const categoriesData = {
   ]
 };
 
-export default function AddTransaction({ onComplete, vacationId }) {
+export default function AddTransaction({ onComplete, vacationId, editData })  {
   const [type, setType] = useState('expense');
   const [amount, setAmount] = useState('');
   const [label, setLabel] = useState('');
   const [cat, setCat] = useState('cibo');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
   const [loading, setLoading] = useState(false);
-
-  const auth = getAuth()
+  const auth = getAuth();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -67,7 +66,14 @@ export default function AddTransaction({ onComplete, vacationId }) {
         transactionData.vacationId = vacationId;
       }
 
+      if (editData) {
+      // Se c'è editData, aggiorna il documento esistente
+      await updateDoc(doc(db, "transactions", editData.id), transactionData);
+    } else {
+      // Altrimenti crea un nuovo documento
+      if (vacationId) transactionData.vacationId = vacationId;
       await addDoc(collection(db, "transactions"), transactionData);
+    }
 
       if (onComplete) onComplete();
       
@@ -80,6 +86,20 @@ export default function AddTransaction({ onComplete, vacationId }) {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (editData) {
+      setType(editData.type || 'expense');
+      setAmount(editData.amount || '');
+      setLabel(editData.label || '');
+      setCat(editData.category || 'cibo');
+
+      if (editData.date) {
+        const d = editData.date.seconds ? new Date(editData.date.seconds * 1000) : new Date(editData.date);
+        setDate(d.toISOString().split('T')[0]);
+      }
+    }
+  }, [editData]);
 
   return (
     <Card className="border-none shadow-none bg-transparent w-full">

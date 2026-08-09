@@ -275,7 +275,7 @@ const monthlyBudget = config.monthlyBudget - totalMonthlyImpact;
                 <span
                   className={`text-6xl font-black tracking-tighter ${saldoTotale >= 0 ? "text-emerald-400" : "text-rose-400"}`}
                 >
-                  €{saldoTotale.toLocaleString("it-IT")}
+                  €{saldoTotale.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
               </div>
             </div>
@@ -286,13 +286,13 @@ const monthlyBudget = config.monthlyBudget - totalMonthlyImpact;
                 <p className="text-slate-500 text-[8px] font-black uppercase mb-1">
                   Uscite {oggi.toLocaleDateString("it-IT", { month: "short" })}
                 </p>
-                <p className="text-red-400 font-black text-lg">-€{allExps}</p>
-              </div>
-              <div>
-                <p className="text-slate-500 text-[8px] font-black uppercase mb-1">
-                  Entrate
-                </p>
-                <p className="text-green-400 font-black text-lg">+€{allIncs}</p>
+                <p className="text-red-400 font-black text-lg">-€{allExps.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+</div>
+<div>
+<p className="text-slate-500 text-[8px] font-black uppercase mb-1">
+  Entrate Periodo
+</p>
+<p className="text-green-400 font-black text-lg">+€{allIncs.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
               </div>
             </div>
           </div>
