@@ -1,4 +1,5 @@
 import { getSectionName } from "../utils/sectionsConfig";
+import { resolveAuthorDisplay } from "../utils/authUser";
 import React, { useState, useEffect, useMemo } from "react";
 import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
@@ -285,7 +286,7 @@ export default function Stato({ transactions = [], settings = null, appParams: p
       `4. ULTIMO CHECK-IN DEL VENERDI`,
       ...(latestCheckin
         ? [
-            `- Data: ${latestCheckin.data || latestCheckin.id} (da ${latestCheckin.creato_da || "Gioele"})`,
+            `- Data: ${latestCheckin.data || latestCheckin.id} (da ${resolveAuthorDisplay(latestCheckin, user)})`,
             `- Movimenti caricati: ${latestCheckin.movimentiNumero ?? 0} (${formatEuro(latestCheckin.movimentiTotale ?? 0)})`,
             `- Spese settimana: ${latestCheckin.speseSettimana || "—"}`,
             `- Novita piani: ${latestCheckin.novitaPiani || "—"}`,

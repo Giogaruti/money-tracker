@@ -15,7 +15,7 @@ import {
   CheckCircle2,
   ArrowLeft,
 } from "lucide-react";
-import { getAuthorName } from "../utils/authUser";
+import { getAuthorName, resolveAuthorDisplay } from "../utils/authUser";
 import { toMillis, formatIdeaDateTime } from "../utils/ideeUtils";
 
 export default function IdeeStato({
@@ -50,7 +50,7 @@ export default function IdeeStato({
         all.push({
           ideaId: idea.id,
           ideaTitolo: idea.titolo || "(senza titolo)",
-          autore: c.autore || "Gioele",
+          autore: resolveAuthorDisplay({ autore: c.autore }, user),
           testo: c.testo || "",
           createdAt: c.createdAt,
           ms: toMillis(c.createdAt),
@@ -82,7 +82,7 @@ export default function IdeeStato({
       ...(latest30Ideas.length === 0
         ? ["- Nessuna idea presente."]
         : latest30Ideas.map((idea, idx) => {
-            const autore = idea.autore || idea.creato_da || "Gioele";
+            const autore = resolveAuthorDisplay(idea, user);
             const dataStr = formatIdeaDateTime(idea.updatedAt || idea.createdAt);
             const periodoPart = idea.periodo ? ` | Periodo: ${idea.periodo}` : "";
             const pinPart = idea.fissata ? "[FISSATA] " : "";

@@ -8,26 +8,49 @@ function looksLikeRawUid(val) {
   return typeof val === "string" && val.length >= 20 && !val.includes(" ") && !val.includes("@");
 }
 
+function getEmailLocalPart(user) {
+  if (!user?.email) return "";
+  return String(user.email).split("@")[0].trim();
+}
+
 /**
- * Restituisce sempre lo stesso nome visualizzato per l'utente loggato:
- * 1) `user.displayName` se impostato sul profilo
- * 2) altrimenti la parte prima della `@` dell'email con la prima lettera maiuscola.
+ * Unica funzione centrale per il nome dell'utente loggato:
+ * 1) legge il campo `displayName` del profilo utente;
+ * 2) se è vuoto, ripiega sulla parte prima della `@` dell'email con la prima lettera maiuscola.
  */
 export function getAuthorName(user) {
   if (!user) return "Utente";
   if (user.displayName && user.displayName.trim()) {
     return formatDisplayName(user.displayName.trim());
   }
-  if (user.email) {
-    const localPart = user.email.split("@")[0].trim();
-    return formatDisplayName(localPart) || "Utente";
+  const localPart = getEmailLocalPart(user);
+  if (localPart) {
+    return formatDisplayName(localPart);
   }
   return "Utente";
 }
 
+function matchesCurrentUserAlias(rawStr, currentUser) {
+  if (!rawStr || !currentUser) return false;
+  const s = String(rawStr).trim();
+  if (!s) return false;
+  if (s === currentUser.uid) return true;
+  if (currentUser.email && s.toLowerCase() === String(currentUser.email).trim().toLowerCase()) {
+    return true;
+  }
+  const localPart = getEmailLocalPart(currentUser);
+  if (localPart && s.toLowerCase() === localPart.toLowerCase()) {
+    return true;
+  }
+  return false;
+}
+
 /**
- * Risolve in modo uniforme il nome dell'autore di qualsiasi documento Firestore
- * o oggetto utente, evitando differenze di maiuscole o UID grezzi.
+ * Risolve in modo uniforme il nome dell'autore di qualsiasi documento o dato salvato
+ * senza modificare i dati su Firebase:
+ * - se il documento o il nome salvato corrisponde all'utente corrente (UID, email o username email),
+ *   restituisce sempre `getAuthorName(currentUser)` (es. "Gioele", mai "Gioele.garuti" o "gioele.garuti");
+ * - altrimenti formatta il nome salvato con iniziale maiuscola.
  */
 export function resolveAuthorDisplay(item, currentUser = null) {
   if (!item) return currentUser ? getAuthorName(currentUser) : "Utente";
@@ -37,7 +60,19 @@ export function resolveAuthorDisplay(item, currentUser = null) {
     return getAuthorName(item);
   }
 
-  // Se il documento appartiene all'utente corrente, usa sempre il suo nome profilo uniforme
+  // Se è una stringa diretta
+  if (typeof item === "string") {
+    if (matchesCurrentUserAlias(item, currentUser)) {
+      return getAuthorName(currentUser);
+    }
+    return looksLikeRawUid(item)
+      ? currentUser
+        ? getAuthorName(currentUser)
+        : "Utente"
+      : formatDisplayName(item);
+  }
+
+  // Se il documento appartiene all'utente corrente (UID)
   if (
     currentUser &&
     (item.creato_da === currentUser.uid || item.userId === currentUser.uid)
@@ -45,16 +80,15 @@ export function resolveAuthorDisplay(item, currentUser = null) {
     return getAuthorName(currentUser);
   }
 
-  if (item.autore_nome && !looksLikeRawUid(item.autore_nome)) {
-    return formatDisplayName(item.autore_nome);
-  }
-
-  if (item.autore && !looksLikeRawUid(item.autore)) {
-    return formatDisplayName(item.autore);
-  }
-
-  if (item.creato_da && !looksLikeRawUid(item.creato_da)) {
-    return formatDisplayName(item.creato_da);
+  const candidates = [item.autore_nome, item.autore, item.creato_da];
+  for (const cand of candidates) {
+    if (!cand) continue;
+    if (matchesCurrentUserAlias(cand, currentUser)) {
+      return getAuthorName(currentUser);
+    }
+    if (!looksLikeRawUid(cand)) {
+      return formatDisplayName(cand);
+    }
   }
 
   return currentUser ? getAuthorName(currentUser) : "Utente";

@@ -1,6 +1,6 @@
 import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore";
 import { userQuery, userConfigDoc, userCheckinDocId } from "./userScope";
-import { getAuthorName } from "./authUser";
+import { getAuthorName, resolveAuthorDisplay } from "./authUser";
 import { createDefaultYearData, FERIE_CATEGORIES_META } from "./ferieUtils";
 
 export function hasParamValue(val) {
@@ -877,11 +877,11 @@ export async function saveAppParamsAndSync(db, params, user, changeNote = "Aggio
   return payload;
 }
 
-export function formatHistoryLine(params) {
+export function formatHistoryLine(params, currentUser = null) {
   if (!params) return null;
   const latest = Array.isArray(params.storico) && params.storico.length > 0 ? params.storico[0] : null;
   const rawDate = latest?.at || params.updatedAt;
-  const author = latest?.autore || params.creato_da || "Gioele";
+  const author = resolveAuthorDisplay(latest?.autore ? { autore: latest.autore, creato_da: params.creato_da } : params, currentUser);
   if (!rawDate) return null;
 
   let d = null;

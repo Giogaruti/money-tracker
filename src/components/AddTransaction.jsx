@@ -10,7 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getAuth } from 'firebase/auth';
-import { getAuthorName } from '../utils/authUser';
+import { getAuthorName, resolveAuthorDisplay } from '../utils/authUser';
 import {
   getAccountsList,
   getTransactionTipo,
@@ -245,7 +245,7 @@ export default function AddTransaction({
     await executeSave(transactionData);
   };
 
-  const displayAuthor = editData?.creato_da || currentAuthor;
+  const displayAuthor = editData ? resolveAuthorDisplay(editData, currentUser) : currentAuthor;
   const activeCategories = categoriesData[tipo] || categoriesData.uscita;
 
   return (

@@ -1,15 +1,13 @@
 import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore";
-import { userQuery, userConfigDoc, userCheckinDocId } from "./userScope";
-import { APP_SECTIONS, SECTION_ORDER } from "./sectionsConfig";
+import { userConfigDoc } from "./userScope";
 import { getAuthorName, resolveAuthorDisplay } from "./authUser";
+import { getLogoGeometry, DEFAULT_LOGO_STROKE_WIDTH } from "../components/Logo";
 
-const BRAND_CACHE_KEY = "basecamp_brand_cache_v1";
+const BRAND_CACHE_KEY = "basecamp_brand_cache_v2";
 
-export const MAIN_ICON_VARIANTS = [
-  { id: "mountain", label: "Montagna (Basecamp)" },
-  { id: "compass", label: "Bussola" },
-  { id: "tent", label: "Tenda" },
-  { id: "flag", label: "Bandiera vetta" },
+export const LOGO_VARIANTS = [
+  { id: "peak", label: "Solo picco (senza quadrato)" },
+  { id: "square", label: "Picco nel quadrato arrotondato" },
 ];
 
 export const SECTION_ICON_VARIANTS = {
@@ -63,14 +61,25 @@ export const SECTION_ICON_VARIANTS = {
   },
 };
 
+export function normalizeLogoVariant(raw) {
+  if (raw === "square" || raw === "mountain_square") return "square";
+  return "peak";
+}
+
 export function createInitialBrand() {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     appName: "Basecamp",
     bgColor: "#0e1116",
     textColor: "#eef4f8",
     accentColor: "#2ee6a6",
-    mainIcon: "mountain",
+    logoVariant: "peak",
+    mainIcon: "peak",
+    logoStrokeWidth: DEFAULT_LOGO_STROKE_WIDTH,
+    logoPeakGap: 0,
+    logoBaseInset: 0,
+    rasterLogoUrl: "",
+    rasterLogoPath: "",
     sectionNames: {
       soldi: "Soldi",
       ferie: "Ferie",
@@ -94,6 +103,7 @@ export function createInitialBrand() {
 export function mergeBrandWithDefaults(saved) {
   const def = createInitialBrand();
   if (!saved || typeof saved !== "object") return def;
+  const resolvedVariant = normalizeLogoVariant(saved.logoVariant || saved.mainIcon);
   return {
     ...def,
     ...saved,
@@ -101,7 +111,22 @@ export function mergeBrandWithDefaults(saved) {
     bgColor: saved.bgColor || def.bgColor,
     textColor: saved.textColor || def.textColor,
     accentColor: saved.accentColor || def.accentColor,
-    mainIcon: saved.mainIcon || def.mainIcon,
+    logoVariant: resolvedVariant,
+    mainIcon: resolvedVariant,
+    logoStrokeWidth:
+      saved.logoStrokeWidth !== undefined && saved.logoStrokeWidth !== null
+        ? Number(saved.logoStrokeWidth) || DEFAULT_LOGO_STROKE_WIDTH
+        : DEFAULT_LOGO_STROKE_WIDTH,
+    logoPeakGap:
+      saved.logoPeakGap !== undefined && saved.logoPeakGap !== null
+        ? Number(saved.logoPeakGap) || 0
+        : 0,
+    logoBaseInset:
+      saved.logoBaseInset !== undefined && saved.logoBaseInset !== null
+        ? Number(saved.logoBaseInset) || 0
+        : 0,
+    rasterLogoUrl: typeof saved.rasterLogoUrl === "string" ? saved.rasterLogoUrl : "",
+    rasterLogoPath: typeof saved.rasterLogoPath === "string" ? saved.rasterLogoPath : "",
     sectionNames: {
       ...def.sectionNames,
       ...(saved.sectionNames || {}),
@@ -144,7 +169,8 @@ export async function loadOrInitBrand(db, user) {
   const author = getAuthorName(user);
   const initial = {
     ...createInitialBrand(),
-    creato_da: user.uid, autore_nome: author,
+    creato_da: user.uid,
+    autore_nome: author,
     updatedAt: now,
     storico: [
       {
@@ -170,7 +196,8 @@ export async function saveBrand(db, brand, user, nota = "Aggiornamento brand") {
 
   const payload = {
     ...merged,
-    creato_da: user.uid, autore_nome: author,
+    creato_da: user.uid,
+    autore_nome: author,
     updatedAt: now,
     storico: nextHistory,
   };
@@ -180,7 +207,6 @@ export async function saveBrand(db, brand, user, nota = "Aggiornamento brand") {
   return payload;
 }
 
-// --- CALCOLO COLORI DERIVATI & CONTRASTO AA ---
 function hexToRgb(hex) {
   const clean = String(hex || "").replace("#", "").trim();
   const full =
@@ -224,34 +250,29 @@ export function getContrastingFg(hexBg) {
 }
 
 /**
- * Genera lo SVG della favicon (leggibile anche a 16px) in base alla variante scelta e ai colori del brand.
+ * Genera la stringa SVG del logo Basecamp dalla stessa identica geometria
+ * di `Logo.jsx` (usata per la favicon della scheda del browser).
  */
 export function buildFaviconSvgString(brand) {
   const b = mergeBrandWithDefaults(brand);
   const bg = b.bgColor;
   const accent = b.accentColor;
+  const isSquared = b.logoVariant === "square";
+  const geom = getLogoGeometry({
+    strokeWidth: b.logoStrokeWidth,
+    peakGap: b.logoPeakGap,
+    baseInset: b.logoBaseInset,
+  });
 
-  let inner = "";
-  if (b.mainIcon === "compass") {
-    inner = `<circle cx="16" cy="16" r="8" fill="none" stroke="${accent}" stroke-width="2.2"/><path d="M13 19l2-5 5-2-2 5-5 2z" fill="${accent}"/>`;
-  } else if (b.mainIcon === "tent") {
-    inner = `<path d="M6 24L16 8l10 16H6z" fill="none" stroke="${accent}" stroke-width="2.4" stroke-linejoin="round"/><path d="M13 24l3-6 3 6" fill="none" stroke="${accent}" stroke-width="2" stroke-linejoin="round"/>`;
-  } else if (b.mainIcon === "flag") {
-    inner = `<path d="M11 25V7" stroke="${accent}" stroke-width="2.4" stroke-linecap="round"/><path d="M11 8l12 4.5L11 17" fill="none" stroke="${accent}" stroke-width="2.4" stroke-linejoin="round"/>`;
-  } else {
-    // mountain (default): due linee pulite che formano il picco dentro un quadrato arrotondato
-    inner = `<path d="M6.5 23L16 9l9.5 14" fill="none" stroke="${accent}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
-  }
+  const squareRect = isSquared
+    ? `<rect x="1.5" y="1.5" width="29" height="29" rx="7.5" fill="${bg}" stroke="${accent}" stroke-width="2"/>`
+    : "";
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="1.5" y="1.5" width="29" height="29" rx="7" fill="${bg}" stroke="${accent}" stroke-width="2"/>${inner}</svg>`;
+  const groupTransform = isSquared ? ` transform="translate(3.2, 3.2) scale(0.8)"` : "";
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">${squareRect}<g${groupTransform} stroke="${accent}" stroke-width="${geom.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"><path d="${geom.mainPeakPath}"/><path d="${geom.secondaryPeakPath}"/><path d="${geom.baseLinePath}"/></g></svg>`;
 }
 
-/**
- * Applica immediatamente al documento:
- * - CSS Custom Properties (--bc-bg, --bc-surface, --bc-surface-2, --bc-border, --bc-text, --bc-muted, --bc-accent, --bc-accent-fg, ecc.)
- * - <title> dinamico
- * - <link rel="icon"> SVG dinamico
- */
 export function applyBrandToDocument(rawBrand) {
   if (typeof document === "undefined") return;
   const b = mergeBrandWithDefaults(rawBrand);
@@ -293,24 +314,42 @@ export function applyBrandToDocument(rawBrand) {
   root.dataset.basecampTheme = isLightBg ? "light" : "dark";
   document.title = b.appName;
 
-  // Aggiorna favicon SVG inline
-  const svgStr = buildFaviconSvgString(b);
-  const dataUrl = `data:image/svg+xml,${encodeURIComponent(svgStr)}`;
   let link = document.querySelector("link[rel='icon']");
   if (!link) {
     link = document.createElement("link");
     link.rel = "icon";
     document.head.appendChild(link);
   }
-  link.type = "image/svg+xml";
-  link.href = dataUrl;
+  if (b.rasterLogoUrl && b.rasterLogoUrl.trim()) {
+    link.removeAttribute("type");
+    link.href = b.rasterLogoUrl.trim();
+  } else {
+    const svgStr = buildFaviconSvgString(b);
+    link.type = "image/svg+xml";
+    link.href = `data:image/svg+xml,${encodeURIComponent(svgStr)}`;
+  }
+
+  let appleLink = document.querySelector("link[rel='apple-touch-icon']");
+  if (b.rasterLogoUrl && b.rasterLogoUrl.trim()) {
+    if (!appleLink) {
+      appleLink = document.createElement("link");
+      appleLink.rel = "apple-touch-icon";
+      document.head.appendChild(appleLink);
+    }
+    appleLink.href = b.rasterLogoUrl.trim();
+  } else if (appleLink) {
+    appleLink.remove();
+  }
 }
 
-export function formatBrandHistoryLine(brand) {
+export function formatBrandHistoryLine(brand, currentUser = null) {
   if (!brand) return null;
   const latest = Array.isArray(brand.storico) && brand.storico.length > 0 ? brand.storico[0] : null;
   const rawDate = latest?.at || brand.updatedAt;
-  const author = resolveAuthorDisplay(latest?.autore ? { autore_nome: latest.autore } : brand);
+  const author = resolveAuthorDisplay(
+    latest?.autore ? { autore: latest.autore, creato_da: brand.creato_da } : brand,
+    currentUser
+  );
   if (!rawDate) return null;
 
   let d = null;
@@ -324,16 +363,16 @@ export function formatBrandHistoryLine(brand) {
   return `Aggiornato il ${datePart} ${timePart}, da ${author}`;
 }
 
-export function formatBrandPlainText(rawBrand) {
+export function formatBrandPlainText(rawBrand, currentUser = null) {
   const b = mergeBrandWithDefaults(rawBrand);
-  const hist = formatBrandHistoryLine(b);
+  const hist = formatBrandHistoryLine(b, currentUser);
   const s = b.sectionIcons || {};
   return [
     "BRAND E INTERFACCIA (#/impostazioni)",
     ...(hist ? [hist] : []),
     `- Nome app: ${b.appName}`,
     `- Colori: sfondo ${b.bgColor} | testo ${b.textColor} | accento ${b.accentColor}`,
-    `- Icona principale: ${b.mainIcon}`,
+    `- Variante logo: ${b.logoVariant === "square" ? "Picco nel quadrato arrotondato" : "Solo picco (senza quadrato)"}`,
     `- Icone sezioni: Soldi=${s.soldi}, Ferie=${s.ferie}, Idee=${s.idee}, Viaggi=${s.viaggi}, Palestra=${s.palestra}, Impostazioni=${s.impostazioni}`,
   ].join("\n");
 }

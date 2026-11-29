@@ -10,11 +10,15 @@ import { loadOrMigrateAppParams, mergeAppParamsWithDefaults } from './utils/appP
 import { getCachedBrand, loadOrInitBrand, mergeBrandWithDefaults, applyBrandToDocument, cacheBrand } from './utils/brandUtils';
 import {
   APP_SECTIONS,
+  buildHashToTabMap,
+  buildTabToHashMap,
+  normalizeLegacyHash,
   getAppGroup,
   getMobilePrimaryNavItems,
   getAllSectionsList,
 } from './utils/sectionsConfig';
-import { BrandLogo, SectionIcon } from './components/BrandIcons';
+import { SectionIcon } from './components/BrandIcons';
+import Logo from './components/Logo';
 
 // Componenti shadcn
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -48,83 +52,30 @@ import {
   LogOut, Plus, ArrowLeft, Home as HomeIcon, MoreHorizontal, ChevronRight,
 } from 'lucide-react';
 
-const HASH_TO_TAB = {
-  '': 'home',
-  '#': 'home',
-  '#/': 'home',
-  '#/home': 'home',
-  '#/dashboard': 'dashboard',
-  '#/movimenti': 'list',
-  '#/importa': 'importa',
-  '#/budget': 'budget',
-  '#/piano': 'piano',
-  '#/checkin': 'checkin',
-  '#/stato': 'stato',
-  '#/parita': 'parita',
-  '#/vacanze': 'vacanze',
-  '#/ferie': 'ferie',
-  '#/ferie/anno': 'ferie_anno',
-  '#/ferie/2027': 'ferie_2027',
-  '#/ferie/revisione': 'ferie_revisione',
-  '#/ferie/importa': 'ferie_importa',
-  '#/ferie/stato': 'ferie_stato',
-  '#/idee': 'idee',
-  '#/idee/importa': 'idee_importa',
-  '#/idee/stato': 'idee_stato',
-  '#/palestra': 'palestra',
-  '#/palestra/analisi': 'palestra_analisi',
-  '#/analisi': 'stats',
-  '#/fissi': 'abbonamenti',
-  '#/conti': 'patrimonio',
-  '#/patrimonio': 'patrimonio',
-  '#/impostazioni': 'settings',
-  '#/obiettivi': 'obiettivi',
-  '#/trofei': 'trofei',
-};
+const HASH_TO_TAB = buildHashToTabMap();
+const TAB_TO_HASH = buildTabToHashMap();
 
-const TAB_TO_HASH = {
-  home: '#/',
-  dashboard: '#/dashboard',
-  list: '#/movimenti',
-  importa: '#/importa',
-  budget: '#/budget',
-  piano: '#/piano',
-  checkin: '#/checkin',
-  stato: '#/stato',
-  parita: '#/parita',
-  vacanze: '#/vacanze',
-  ferie: '#/ferie',
-  ferie_anno: '#/ferie/anno',
-  ferie_2027: '#/ferie/2027',
-  ferie_revisione: '#/ferie/revisione',
-  ferie_importa: '#/ferie/importa',
-  ferie_stato: '#/ferie/stato',
-  idee: '#/idee',
-  idee_importa: '#/idee/importa',
-  idee_stato: '#/idee/stato',
-  palestra: '#/palestra',
-  palestra_analisi: '#/palestra/analisi',
-  stats: '#/analisi',
-  abbonamenti: '#/fissi',
-  patrimonio: '#/conti',
-  settings: '#/impostazioni',
-  obiettivi: '#/obiettivi',
-  trofei: '#/trofei',
-};
-
-function getTabFromHash() {
-  const hash = (window.location.hash || '').toLowerCase().trim();
-  return HASH_TO_TAB[hash] || 'home';
+function resolveLocationHash() {
+  const rawHash = window.location.hash || '';
+  const normalized = normalizeLegacyHash(rawHash);
+  if (normalized && normalized !== rawHash) {
+    window.history.replaceState(null, '', normalized);
+  }
+  const lower = normalized.toLowerCase().trim();
+  if (HASH_TO_TAB[lower]) return HASH_TO_TAB[lower];
+  if (lower.startsWith('#/viaggi/')) return APP_SECTIONS.viaggi.defaultTab;
+  return 'home';
 }
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const [profileVersion, setProfileVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [transactions, setTransactions] = useState([]);
   const [settings, setSettings] = useState(null);
   const [appParams, setAppParams] = useState(null);
   const [brand, setBrand] = useState(() => getCachedBrand());
-  const [activeTab, setActiveTabState] = useState(() => getTabFromHash());
+  const [activeTab, setActiveTabState] = useState(() => resolveLocationHash());
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
   const migrationAttemptedRef = useRef(false);
@@ -140,7 +91,7 @@ export default function App() {
 
   useEffect(() => {
     const onHashChange = () => {
-      setActiveTabState(getTabFromHash());
+      setActiveTabState(resolveLocationHash());
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -253,7 +204,12 @@ export default function App() {
       });
   }, [user, transactions]);
 
-  const currentAuthor = getAuthorName(user);
+  // Ricalcolato ogni volta che cambia l'utente o viene salvato il nome visualizzato
+  const currentAuthor = useMemo(
+    () => getAuthorName(auth.currentUser || user),
+    [user, profileVersion]
+  );
+
   const appGroup = getAppGroup(activeTab);
   const isHome = appGroup === 'home';
 
@@ -277,7 +233,7 @@ export default function App() {
   return (
     <div
       className={`basecamp-theme min-h-screen transition-colors duration-300 ${
-        isHome ? 'pb-28 md:pb-10' : 'pb-36 md:pb-10 md:pl-64'
+        isHome ? 'md:pb-10' : 'md:pb-10 md:pl-64'
       }`}
     >
       {/* --- TOP BAR SU HOME (Desktop e Mobile) --- */}
@@ -288,12 +244,16 @@ export default function App() {
           className="sticky top-0 z-40 px-4 md:px-10 py-3 bg-white border-b flex items-center justify-between"
         >
           <div className="flex items-center gap-2.5 text-xl font-black text-slate-900">
-            <BrandLogo
-              variant={brand.mainIcon}
-              size={30}
-              accentColor={brand.accentColor}
-              bgColor={brand.bgColor}
-            />
+            <Logo
+  variant={brand.logoVariant}
+  size={30} // usa 32 nella sidebar desktop, 28 nell'header mobile, 52 nel LoginScreen
+  color={brand.accentColor}
+  bgColor={brand.bgColor}
+  strokeWidth={brand.logoStrokeWidth}
+  peakGap={brand.logoPeakGap}
+  baseInset={brand.logoBaseInset}
+  alt="Basecamp"
+/>
             <span className="tracking-tight">{brand.appName}</span>
           </div>
           <div className="flex items-center gap-3">
@@ -319,16 +279,20 @@ export default function App() {
             data-testid="app-brand-header"
             className="flex p-6 pb-4 text-xl font-black text-slate-900 items-center gap-2.5 shrink-0"
           >
-            <BrandLogo
-              variant={brand.mainIcon}
-              size={32}
-              accentColor={brand.accentColor}
-              bgColor={brand.bgColor}
-            />
+            <Logo
+  variant={brand.logoVariant}
+  size={32} // usa 32 nella sidebar desktop, 28 nell'header mobile, 52 nel LoginScreen
+  color={brand.accentColor}
+  bgColor={brand.bgColor}
+  strokeWidth={brand.logoStrokeWidth}
+  peakGap={brand.logoPeakGap}
+  baseInset={brand.logoBaseInset}
+  alt="Basecamp"
+/>
             <span className="tracking-tight truncate">{brand.appName}</span>
           </div>
 
-          <div className="flex-1 overflow-y-auto bc-sidebar-scroll px-4 space-y-1 pb-4">
+          <div className="flex-1 overflow-y-auto bc-dark-scroll px-4 space-y-1 pb-4">
             <DesktopNavItem
               icon={HomeIcon}
               label="Home"
@@ -378,12 +342,16 @@ export default function App() {
             onClick={() => setActiveTab('home')}
             className="flex items-center gap-2.5 text-lg font-black tracking-tight min-h-[44px]"
           >
-            <BrandLogo
-              variant={brand.mainIcon}
-              size={28}
-              accentColor={brand.accentColor}
-              bgColor={brand.bgColor}
-            />
+           <Logo
+  variant={brand.logoVariant}
+  size={28} // usa 32 nella sidebar desktop, 28 nell'header mobile, 52 nel LoginScreen
+  color={brand.accentColor}
+  bgColor={brand.bgColor}
+  strokeWidth={brand.logoStrokeWidth}
+  peakGap={brand.logoPeakGap}
+  baseInset={brand.logoBaseInset}
+  alt="Basecamp"
+/>
             <span>{brand.appName}</span>
           </button>
           <span className="text-xs font-bold text-slate-500">{currentAuthor}</span>
@@ -444,7 +412,7 @@ export default function App() {
         <DialogContent
           id="mobile-altro-drawer"
           data-testid="mobile-altro-drawer"
-          className="sm:max-w-[440px] max-h-[85vh] overflow-y-auto rounded-[2rem] border-none shadow-2xl bg-white p-5"
+          className="sm:max-w-[440px] max-h-[85vh] overflow-y-auto bc-dark-scroll rounded-[2rem] border-none shadow-2xl bg-white p-5"
         >
           <DialogHeader>
             <DialogTitle className="text-lg font-black">Tutte le sezioni</DialogTitle>
@@ -543,7 +511,7 @@ export default function App() {
       {/* --- FLOATING ACTION BUTTON (FAB) --- */}
       {showAddFab && (
         <div
-          className={`fixed bottom-[76px] right-4 md:bottom-10 md:right-10 animate-in fade-in zoom-in duration-300 transition-all ${
+          className={`fixed bc-mobile-fab right-4 md:bottom-10 md:right-10 animate-in fade-in zoom-in duration-300 transition-all ${
             isAddOpen
               ? 'z-40 scale-90 opacity-0 pointer-events-none'
               : 'z-[45] scale-100 opacity-100'
@@ -553,7 +521,7 @@ export default function App() {
             id="btn-fab-aggiungi"
             data-testid="btn-fab-aggiungi"
             onClick={() => setIsAddOpen(true)}
-            className="h-12 md:h-14 px-5 md:px-6 rounded-full bg-blue-600 hover:bg-blue-700 shadow-2xl flex items-center gap-2 transition-all active:scale-95 group"
+            className="h-full md:h-14 px-5 md:px-6 rounded-full bg-blue-600 hover:bg-blue-700 shadow-2xl flex items-center gap-2 transition-all active:scale-95 group"
           >
             <Plus size={22} className="group-hover:rotate-90 transition-transform duration-300" strokeWidth={3} />
             <span className="font-bold tracking-tight text-sm">Aggiungi</span>
@@ -563,7 +531,7 @@ export default function App() {
 
       {/* --- POPUP AGGIUNGI (Dialog) --- */}
       <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
-        <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto rounded-[2rem] border-none shadow-2xl bg-white">
+        <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto bc-dark-scroll rounded-[2rem] border-none shadow-2xl bg-white">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold tracking-tight">Nuovo Movimento</DialogTitle>
             <DialogDescription className="font-medium text-slate-500">
@@ -578,8 +546,8 @@ export default function App() {
         </DialogContent>
       </Dialog>
 
-      {/* --- CONTENUTO PRINCIPALE --- */}
-      <main className="max-w-5xl mx-auto p-4 md:p-10 space-y-6 md:space-y-8">
+      {/* --- CONTENUTO PRINCIPALE (spazio vuoto in fondo su mobile da variabile unica) --- */}
+      <main className="max-w-5xl mx-auto p-4 md:p-10 bc-mobile-main-clearance md:pb-10 space-y-6 md:space-y-8">
         {activeTab === 'home' && (
           <Home
             transactions={transactions}
@@ -625,7 +593,7 @@ export default function App() {
           <Piano settings={settings} appParams={appParams} onOpenConti={() => setActiveTab('patrimonio')} onOpenSettings={() => setActiveTab('settings')} />
         )}
 
-        {activeTab === 'vacanze' && (
+        {activeTab === APP_SECTIONS.viaggi.defaultTab && (
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
             <Vacanze transactions={transactions} settings={settings} brand={brand} />
           </div>
@@ -719,6 +687,7 @@ export default function App() {
               userId={user.uid}
               user={user}
               onOpenTab={setActiveTab}
+              onProfileUpdated={() => setProfileVersion((v) => v + 1)}
               transactions={transactions}
               brand={brand}
             />
@@ -768,12 +737,16 @@ function LoginScreen({ brand }) {
         className="bg-white p-8 sm:p-10 rounded-[2.5rem] shadow-2xl w-full max-w-md border border-slate-200"
       >
         <div className="flex flex-col items-center gap-3 mb-7">
-          <BrandLogo
-            variant={brand?.mainIcon || 'mountain'}
-            size={52}
-            accentColor={brand?.accentColor}
-            bgColor={brand?.bgColor}
-          />
+          <Logo
+  variant={brand.logoVariant}
+  size={52} // usa 32 nella sidebar desktop, 28 nell'header mobile, 52 nel LoginScreen
+  color={brand.accentColor}
+  bgColor={brand.bgColor}
+  strokeWidth={brand.logoStrokeWidth}
+  peakGap={brand.logoPeakGap}
+  baseInset={brand.logoBaseInset}
+  alt="Basecamp"
+/>
           <h1
             id="login-app-name"
             data-testid="login-app-name"

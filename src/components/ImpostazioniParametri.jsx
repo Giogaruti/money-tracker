@@ -76,7 +76,7 @@ export default function ImpostazioniParametri({ user }) {
     [params]
   );
 
-  const historyLine = useMemo(() => formatHistoryLine(params), [params]);
+  const historyLine = useMemo(() => formatHistoryLine(params, user), [params, user]);
 
   const handleSave = async () => {
     if (!user || !params) return;
@@ -85,7 +85,7 @@ export default function ImpostazioniParametri({ user }) {
     try {
       const saved = await saveAppParamsAndSync(db, params, user, "Salvataggio da #/impostazioni");
       setParams(saved);
-      const line = formatHistoryLine(saved);
+      const line = formatHistoryLine(saved, user);
       setSaveConfirmation(`Parametri salvati e sincronizzati in tutta l'app. ${line || ""}`);
       toast.success("Tutti i parametri salvati e sincronizzati!");
     } catch (err) {
@@ -1448,3 +1448,5 @@ function ParamRow({
     </div>
   );
 }
+
+

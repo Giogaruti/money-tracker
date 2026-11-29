@@ -29,7 +29,7 @@ import {
   Edit2,
   Landmark,
 } from "lucide-react";
-import { getAuthorName } from "../utils/authUser";
+import { getAuthorName, resolveAuthorDisplay } from "../utils/authUser";
 import { formatCurrency,
   getMonthlyBudget,
   getTransactionDate,
@@ -999,7 +999,7 @@ export default function CheckIn({ transactions = [], settings = null }) {
                             e.creato_da === "Instinct" ? "text-blue-600" : "text-slate-700"
                           }
                         >
-                          {e.creato_da || "Gioele"}
+                          {resolveAuthorDisplay(e, user)}
                         </span>
                       </p>
                     </>

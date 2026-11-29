@@ -45,16 +45,25 @@
 
 
 === src/App.jsx ===
-import React, { useState, useEffect, useRef } from 'react';
-import { userQuery, userConfigDoc, userCheckinDocId } from "./utils/userScope";
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { userQuery, userConfigDoc } from "./utils/userScope";
 import { auth, db } from './firebase/config';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { collection, query, onSnapshot, orderBy, doc } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { registerSW } from 'virtual:pwa-register';
 import { getAuthorName } from './utils/authUser';
 import { needsStep4Migration, runStep4MigrationAndVerify } from './utils/migrationStep4';
 import { loadOrMigrateAppParams, mergeAppParamsWithDefaults } from './utils/appParamsUtils';
 import { getCachedBrand, loadOrInitBrand, mergeBrandWithDefaults, applyBrandToDocument, cacheBrand } from './utils/brandUtils';
+import {
+  APP_SECTIONS,
+  buildHashToTabMap,
+  buildTabToHashMap,
+  normalizeLegacyHash,
+  getAppGroup,
+  getMobilePrimaryNavItems,
+  getAllSectionsList,
+} from './utils/sectionsConfig';
 import { BrandLogo, SectionIcon } from './components/BrandIcons';
 
 // Componenti shadcn
@@ -86,119 +95,49 @@ import Ferie from './components/Ferie';
 import Idee from './components/Idee';
 import Palestra from './components/Palestra';
 import {
-  Wallet, LogOut, LayoutDashboard, Plus, PieChart, Landmark, List,
-  Settings as SettingsIcon, Palmtree, Repeat, ArrowLeft, Upload, Compass,
-  PiggyBank, ClipboardCheck, Scale, FileText, CalendarDays, Lightbulb, Home as HomeIcon, Dumbbell
+  LogOut, Plus, ArrowLeft, Home as HomeIcon, MoreHorizontal, ChevronRight,
 } from 'lucide-react';
 
-const HASH_TO_TAB = {
-  '': 'home',
-  '#': 'home',
-  '#/': 'home',
-  '#/home': 'home',
-  '#/dashboard': 'dashboard',
-  '#/movimenti': 'list',
-  '#/importa': 'importa',
-  '#/budget': 'budget',
-  '#/piano': 'piano',
-  '#/checkin': 'checkin',
-  '#/stato': 'stato',
-  '#/parita': 'parita',
-  '#/vacanze': 'vacanze',
-  '#/ferie': 'ferie',
-  '#/ferie/anno': 'ferie_anno',
-  '#/ferie/2027': 'ferie_2027',
-  '#/ferie/revisione': 'ferie_revisione',
-  '#/ferie/importa': 'ferie_importa',
-  '#/ferie/stato': 'ferie_stato',
-  '#/idee': 'idee',
-  '#/idee/importa': 'idee_importa',
-  '#/idee/stato': 'idee_stato',
-  '#/palestra': 'palestra',
-  '#/palestra/analisi': 'palestra_analisi',
-  '#/analisi': 'stats',
-  '#/fissi': 'abbonamenti',
-  '#/conti': 'patrimonio',
-  '#/patrimonio': 'patrimonio',
-  '#/impostazioni': 'settings',
-  '#/obiettivi': 'obiettivi',
-  '#/trofei': 'trofei',
-};
+const HASH_TO_TAB = buildHashToTabMap();
+const TAB_TO_HASH = buildTabToHashMap();
 
-const TAB_TO_HASH = {
-  home: '#/',
-  dashboard: '#/dashboard',
-  list: '#/movimenti',
-  importa: '#/importa',
-  budget: '#/budget',
-  piano: '#/piano',
-  checkin: '#/checkin',
-  stato: '#/stato',
-  parita: '#/parita',
-  vacanze: '#/vacanze',
-  ferie: '#/ferie',
-  ferie_anno: '#/ferie/anno',
-  ferie_2027: '#/ferie/2027',
-  ferie_revisione: '#/ferie/revisione',
-  ferie_importa: '#/ferie/importa',
-  ferie_stato: '#/ferie/stato',
-  idee: '#/idee',
-  idee_importa: '#/idee/importa',
-  idee_stato: '#/idee/stato',
-  palestra: '#/palestra',
-  palestra_analisi: '#/palestra/analisi',
-  stats: '#/analisi',
-  abbonamenti: '#/fissi',
-  patrimonio: '#/conti',
-  settings: '#/impostazioni',
-  obiettivi: '#/obiettivi',
-  trofei: '#/trofei',
-};
-
-function getTabFromHash() {
-  const hash = (window.location.hash || '').toLowerCase().trim();
-  return HASH_TO_TAB[hash] || 'home';
-}
-
-const SOLDI_TABS = new Set([
-  'dashboard', 'stato', 'list', 'budget', 'piano', 'checkin',
-  'importa', 'stats', 'abbonamenti', 'patrimonio', 'parita',
-]);
-
-function getAppGroup(tab) {
-  if (tab === 'home') return 'home';
-  if (SOLDI_TABS.has(tab)) return 'soldi';
-  if (tab.startsWith('ferie')) return 'ferie';
-  if (tab.startsWith('idee')) return 'idee';
-  if (tab.startsWith('palestra')) return 'palestra';
-  if (tab === 'vacanze') return 'vacanze';
-  if (tab === 'settings' || tab === 'obiettivi' || tab === 'trofei') return 'impostazioni';
+function resolveLocationHash() {
+  const rawHash = window.location.hash || '';
+  const normalized = normalizeLegacyHash(rawHash);
+  if (normalized && normalized !== rawHash) {
+    window.history.replaceState(null, '', normalized);
+  }
+  const lower = normalized.toLowerCase().trim();
+  if (HASH_TO_TAB[lower]) return HASH_TO_TAB[lower];
+  if (lower.startsWith('#/viaggi/')) return APP_SECTIONS.viaggi.defaultTab;
   return 'home';
 }
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const [profileVersion, setProfileVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [transactions, setTransactions] = useState([]);
   const [settings, setSettings] = useState(null);
   const [appParams, setAppParams] = useState(null);
   const [brand, setBrand] = useState(() => getCachedBrand());
-  const [activeTab, setActiveTabState] = useState(() => getTabFromHash());
+  const [activeTab, setActiveTabState] = useState(() => resolveLocationHash());
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
   const migrationAttemptedRef = useRef(false);
 
   const setActiveTab = (tab) => {
     setActiveTabState(tab);
+    setIsMobileMoreOpen(false);
     const targetHash = TAB_TO_HASH[tab];
     if (targetHash && window.location.hash !== targetHash) {
       window.location.hash = targetHash;
     }
   };
 
-  // Sync con navigazione diretta tramite URL hash (es. #/ferie, #/stato, #/importa, #/checkin)
   useEffect(() => {
     const onHashChange = () => {
-      setActiveTabState(getTabFromHash());
+      setActiveTabState(resolveLocationHash());
     };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
@@ -215,12 +154,10 @@ export default function App() {
     },
   });
 
-  // 0. Applica Brand (titolo, favicon, colori CSS variables) immediatamente
   useEffect(() => {
     applyBrandToDocument(brand);
   }, [brand]);
 
-  // 1. Gestione Autenticazione
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
@@ -229,7 +166,6 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  // 2. Fetch Transazioni e Impostazioni (condivisi tra Gioele e Instinct)
   useEffect(() => {
     if (!user) {
       setTransactions([]);
@@ -294,7 +230,6 @@ export default function App() {
     };
   }, [user]);
 
-  // 3. Migrazione automatica non distruttiva Step 4
   useEffect(() => {
     if (!user || transactions.length === 0 || migrationAttemptedRef.current) return;
     const hasLegacy = transactions.some((t) => needsStep4Migration(t));
@@ -307,11 +242,7 @@ export default function App() {
     runStep4MigrationAndVerify()
       .then((report) => {
         if (report.integrityOk) {
-          toast.success(`Migrazione Step 4 completata (${report.migratedCount} movimenti)`, {
-            description: `Verifica OK: ${report.beforeCount} -> ${report.afterCount} movimenti, somma € ${report.beforeSum.toLocaleString('it-IT', { minimumFractionDigits: 2 })} invariata.`,
-          });
-        } else {
-          toast.error("Attenzione: verifica integrità migrazione non superata. Controlla in Impostazioni.");
+          toast.success(`Migrazione Step 4 completata (${report.migratedCount} movimenti)`);
         }
       })
       .catch((err) => {
@@ -319,66 +250,44 @@ export default function App() {
       });
   }, [user, transactions]);
 
-  if (loading) return <div className="h-screen flex items-center justify-center font-medium">Caricamento in corso...</div>;
-  if (!user) return <LoginScreen brand={brand} />;
+  // Ricalcolato ogni volta che cambia l'utente o viene salvato il nome visualizzato
+  const currentAuthor = useMemo(
+    () => getAuthorName(auth.currentUser || user),
+    [user, profileVersion]
+  );
 
-  const currentAuthor = getAuthorName(user);
   const appGroup = getAppGroup(activeTab);
   const isHome = appGroup === 'home';
 
-  const navItemsByGroup = {
-    soldi: [
-      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'list', label: 'Movimenti', icon: List },
-      { id: 'budget', label: 'Budget', icon: PiggyBank },
-      { id: 'piano', label: 'Piano', icon: Compass },
-      { id: 'checkin', label: 'Check-in', icon: ClipboardCheck },
-      { id: 'importa', label: 'Importa', icon: Upload },
-      { id: 'stats', label: 'Analisi', icon: PieChart },
-      { id: 'abbonamenti', label: 'Fissi', icon: Repeat },
-      { id: 'patrimonio', label: 'Conti', icon: Landmark },
-      { id: 'parita', label: 'Parità', icon: Scale },
-      { id: 'stato', label: 'Stato', icon: FileText },
-    ],
-    ferie: [
-      { id: 'ferie', label: 'Registro', icon: CalendarDays },
-      { id: 'ferie_anno', label: 'Vista Anno', icon: CalendarDays },
-      { id: 'ferie_2027', label: 'Piano 2027', icon: Compass },
-      { id: 'ferie_revisione', label: 'Revisione', icon: ClipboardCheck },
-      { id: 'ferie_importa', label: 'Importa', icon: Upload },
-      { id: 'ferie_stato', label: 'Stato', icon: FileText },
-    ],
-    idee: [
-      { id: 'idee', label: 'Lista Idee', icon: Lightbulb },
-      { id: 'idee_importa', label: 'Importa', icon: Upload },
-      { id: 'idee_stato', label: 'Stato', icon: FileText },
-    ],
-    palestra: [
-      { id: 'palestra', label: 'Allenamento', icon: Dumbbell },
-      { id: 'palestra_analisi', label: 'Analisi', icon: PieChart },
-    ],
-    vacanze: [
-      { id: 'vacanze', label: 'Vacanze', icon: Palmtree },
-    ],
-    impostazioni: [
-      { id: 'settings', label: 'Impostazioni', icon: SettingsIcon },
-    ],
-  };
+  const allSections = useMemo(() => getAllSectionsList(brand), [brand]);
+  const mobilePrimaryItems = useMemo(() => getMobilePrimaryNavItems(brand), [brand]);
 
-  const currentNavItems = navItemsByGroup[appGroup] || [];
+  const currentDesktopNavItems = useMemo(() => {
+    const sec = allSections.find((s) => s.group === appGroup);
+    return sec ? sec.subItems : [];
+  }, [allSections, appGroup]);
+
+  const isMobileMoreActive = useMemo(() => {
+    return !mobilePrimaryItems.some((item) => item.group === appGroup);
+  }, [mobilePrimaryItems, appGroup]);
+
+  if (loading) return <div className="h-screen flex items-center justify-center font-medium">Caricamento in corso...</div>;
+  if (!user) return <LoginScreen brand={brand} />;
+
+  const showAddFab = activeTab === 'dashboard' || activeTab === 'list' || activeTab === 'budget';
 
   return (
     <div
       className={`basecamp-theme min-h-screen transition-colors duration-300 ${
-        isHome ? 'pb-10' : 'pb-24 md:pb-0 md:pl-64'
+        isHome ? 'md:pb-10' : 'md:pb-10 md:pl-64'
       }`}
     >
-      {/* --- HOME: NESSUNA BARRA LATERALE, SOLO TOP BAR PULITA --- */}
-      {isHome ? (
+      {/* --- TOP BAR SU HOME (Desktop e Mobile) --- */}
+      {isHome && (
         <header
           id="app-brand-header"
           data-testid="app-brand-header"
-          className="sticky top-0 z-40 px-5 md:px-10 py-3.5 bg-white border-b flex items-center justify-between"
+          className="sticky top-0 z-40 px-4 md:px-10 py-3 bg-white border-b flex items-center justify-between"
         >
           <div className="flex items-center gap-2.5 text-xl font-black text-slate-900">
             <BrandLogo
@@ -396,19 +305,21 @@ export default function App() {
             <button
               type="button"
               onClick={() => signOut(auth)}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs text-red-500 hover:bg-red-50 rounded-xl transition font-bold"
+              className="hidden md:flex items-center gap-1.5 px-3 py-2 text-xs text-red-500 hover:bg-red-50 rounded-xl transition font-bold"
             >
               <LogOut size={16} /> Logout
             </button>
           </div>
         </header>
-      ) : (
-        /* --- SIDEBAR CONTESTUALE (Desktop) / BOTTOMBAR (Mobile): SOLO LE VOCI DI QUESTA APP --- */
-        <nav className="fixed bottom-0 left-0 w-full bg-white border-t flex justify-around p-3 md:top-0 md:left-0 md:w-64 md:h-full md:flex-col md:justify-start md:border-t-0 md:border-r z-50">
+      )}
+
+      {/* --- SIDEBAR CONTESTUALE SOLO DESKTOP (md:flex) --- */}
+      {!isHome && (
+        <aside className="hidden md:flex fixed top-0 left-0 w-64 h-screen bg-white border-r flex-col justify-between z-50">
           <div
             id="app-brand-header"
             data-testid="app-brand-header"
-            className="hidden md:flex p-6 pb-5 text-xl font-black text-slate-900 items-center gap-2.5"
+            className="flex p-6 pb-4 text-xl font-black text-slate-900 items-center gap-2.5 shrink-0"
           >
             <BrandLogo
               variant={brand.mainIcon}
@@ -419,16 +330,16 @@ export default function App() {
             <span className="tracking-tight truncate">{brand.appName}</span>
           </div>
 
-          <div className="flex md:flex-col gap-1 w-full px-4 overflow-x-auto md:overflow-y-auto">
-            <NavItem
+          <div className="flex-1 overflow-y-auto bc-dark-scroll px-4 space-y-1 pb-4">
+            <DesktopNavItem
               icon={HomeIcon}
               label="Home"
               active={false}
               onClick={() => setActiveTab('home')}
             />
-            <div className="hidden md:block my-1.5 border-b border-slate-200" />
-            {currentNavItems.map((item) => (
-              <NavItem
+            <div className="my-2 border-b border-slate-200" />
+            {currentDesktopNavItems.map((item) => (
+              <DesktopNavItem
                 key={item.id}
                 icon={item.icon}
                 label={item.label}
@@ -438,44 +349,223 @@ export default function App() {
             ))}
           </div>
 
-          <div className="hidden md:block px-4 py-2 mt-auto mb-1 text-xs font-bold text-slate-500">
-            Account:{' '}
-            <span className={currentAuthor === 'Instinct' ? 'text-blue-600' : 'text-slate-900'}>
-              {currentAuthor}
-            </span>
-          </div>
+          <div className="mt-auto pt-3 border-t border-slate-200 px-4 pb-4 space-y-2 shrink-0 bg-white">
+            <div
+              id="sidebar-account-info"
+              data-testid="sidebar-account-info"
+              className="px-2 py-1 text-xs font-bold text-slate-500 truncate"
+            >
+              Account:{' '}
+              <span className="text-slate-900 font-black">
+                {currentAuthor}
+              </span>
+            </div>
 
-          <button
-            onClick={() => signOut(auth)}
-            className="hidden md:flex items-center gap-2 p-4 text-red-500 hover:bg-red-50 rounded-xl transition font-bold"
-          >
-            <LogOut size={20} /> Logout
-          </button>
-        </nav>
+            <button
+              type="button"
+              onClick={() => signOut(auth)}
+              className="flex items-center gap-2 w-full px-3 py-2.5 text-xs text-red-500 hover:bg-red-50 rounded-xl transition font-bold"
+            >
+              <LogOut size={18} /> Logout
+            </button>
+          </div>
+        </aside>
       )}
 
+      {/* --- HEADER MOBILE CON LOGO E NOME APP (dentro le singole app) --- */}
+      {!isHome && (
+        <div className="md:hidden sticky top-0 z-40 px-4 py-3 bg-white border-b flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setActiveTab('home')}
+            className="flex items-center gap-2.5 text-lg font-black tracking-tight min-h-[44px]"
+          >
+            <BrandLogo
+              variant={brand.mainIcon}
+              size={28}
+              accentColor={brand.accentColor}
+              bgColor={brand.bgColor}
+            />
+            <span>{brand.appName}</span>
+          </button>
+          <span className="text-xs font-bold text-slate-500">{currentAuthor}</span>
+        </div>
+      )}
+
+      {/* --- BARRA IN BASSO SU MOBILE (IDENTICA OVUNQUE, ANCHE IN HOME: 5 VOCI + ALTRO) --- */}
+      <nav
+        id="mobile-bottom-nav"
+        data-testid="mobile-bottom-nav"
+        aria-label="Navigazione principale mobile"
+        className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t grid grid-cols-6 gap-0.5 px-1 py-1.5 z-50"
+      >
+        {mobilePrimaryItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = appGroup === item.group;
+          return (
+            <button
+              key={item.key}
+              id={`mobile-nav-${item.key}`}
+              data-testid={`mobile-nav-${item.key}`}
+              type="button"
+              onClick={() => setActiveTab(item.tabId)}
+              className={`min-h-[48px] min-w-[44px] px-0.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all ${
+                isActive
+                  ? 'bc-nav-active shadow-sm font-black'
+                  : 'text-slate-600 hover:bg-slate-100 font-bold'
+              }`}
+            >
+              <Icon size={18} strokeWidth={isActive ? 2.5 : 2} />
+              <span className="text-xs leading-tight tracking-tight truncate max-w-full">
+                {item.label}
+              </span>
+            </button>
+          );
+        })}
+
+        <button
+          id="mobile-nav-altro"
+          data-testid="mobile-nav-altro"
+          type="button"
+          onClick={() => setIsMobileMoreOpen(true)}
+          className={`min-h-[48px] min-w-[44px] px-0.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all ${
+            isMobileMoreActive || isMobileMoreOpen
+              ? 'bc-nav-active shadow-sm font-black'
+              : 'text-slate-600 hover:bg-slate-100 font-bold'
+          }`}
+        >
+          <MoreHorizontal size={18} strokeWidth={2.5} />
+          <span className="text-xs leading-tight tracking-tight truncate max-w-full">
+            Altro
+          </span>
+        </button>
+      </nav>
+
+      {/* --- PANNELLO "ALTRO" SU MOBILE (tutte le sezioni, sotto-sezioni e account) --- */}
+      <Dialog open={isMobileMoreOpen} onOpenChange={setIsMobileMoreOpen}>
+        <DialogContent
+          id="mobile-altro-drawer"
+          data-testid="mobile-altro-drawer"
+          className="sm:max-w-[440px] max-h-[85vh] overflow-y-auto bc-dark-scroll rounded-[2rem] border-none shadow-2xl bg-white p-5"
+        >
+          <DialogHeader>
+            <DialogTitle className="text-lg font-black">Tutte le sezioni</DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Scegli una sezione o una sotto-pagina dell'hub.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 pt-2">
+            {/* Home */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('home')}
+              className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl flex items-center justify-between text-xs font-black ${
+                isHome ? 'bc-nav-active' : 'bg-slate-50 text-slate-900'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <HomeIcon size={17} /> Home
+              </span>
+              <ChevronRight size={15} />
+            </button>
+
+            {/* Tutte le 6 sezioni dall'elenco unico */}
+            {allSections.map((sec) => {
+              const isGroupActive = appGroup === sec.group;
+              return (
+                <div
+                  key={sec.key}
+                  className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2"
+                >
+                  <button
+                    type="button"
+                    data-testid={`altro-sec-${sec.key}`}
+                    onClick={() => setActiveTab(sec.defaultTab)}
+                    className={`w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between text-xs font-black ${
+                      isGroupActive ? 'bc-nav-active' : 'bg-white text-slate-900'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <SectionIcon
+                        section={sec.iconKey}
+                        variant={brand?.sectionIcons?.[sec.iconKey]}
+                        size={17}
+                        color={isGroupActive ? 'currentColor' : 'var(--bc-accent)'}
+                      />
+                      {sec.label}
+                    </span>
+                    <ChevronRight size={15} />
+                  </button>
+
+                  {sec.subItems.length > 1 && (
+                    <div className="grid grid-cols-2 gap-1.5 pt-1">
+                      {sec.subItems.map((sub) => {
+                        const SubIcon = sub.icon;
+                        const subActive = activeTab === sub.id;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            data-testid={`altro-sub-${sub.id}`}
+                            onClick={() => setActiveTab(sub.id)}
+                            className={`min-h-[44px] px-2.5 py-2 rounded-xl flex items-center gap-2 text-xs font-bold text-left ${
+                              subActive ? 'bc-tab-active' : 'bc-tab-inactive'
+                            }`}
+                          >
+                            <SubIcon size={14} className="shrink-0" />
+                            <span className="truncate">{sub.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {/* Account e Logout */}
+            <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-500">
+                Account: <strong className="text-slate-900">{currentAuthor}</strong>
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => signOut(auth)}
+                className="min-h-[44px] rounded-xl text-xs font-bold text-red-500"
+              >
+                <LogOut size={15} className="mr-1.5" /> Logout
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {/* --- FLOATING ACTION BUTTON (FAB) --- */}
-      {(activeTab === 'dashboard' || activeTab === 'list' || activeTab === 'budget') && (
+      {showAddFab && (
         <div
-          className={`fixed bottom-24 right-6 md:bottom-10 md:right-10 animate-in fade-in zoom-in duration-300 transition-all ${
+          className={`fixed bc-mobile-fab right-4 md:bottom-10 md:right-10 animate-in fade-in zoom-in duration-300 transition-all ${
             isAddOpen
-            ? 'z-40 scale-90 opacity-0 pointer-events-none'
-            : 'z-[60] scale-100 opacity-100'
+              ? 'z-40 scale-90 opacity-0 pointer-events-none'
+              : 'z-[45] scale-100 opacity-100'
           }`}
         >
           <Button
+            id="btn-fab-aggiungi"
+            data-testid="btn-fab-aggiungi"
             onClick={() => setIsAddOpen(true)}
-            className="h-14 px-6 rounded-full bg-blue-600 hover:bg-blue-700 shadow-2xl flex items-center gap-2 transition-all active:scale-95 group"
+            className="h-full md:h-14 px-5 md:px-6 rounded-full bg-blue-600 hover:bg-blue-700 shadow-2xl flex items-center gap-2 transition-all active:scale-95 group"
           >
-            <Plus size={24} className="group-hover:rotate-90 transition-transform duration-300" strokeWidth={3} />
-            <span className="font-bold tracking-tight">Aggiungi</span>
+            <Plus size={22} className="group-hover:rotate-90 transition-transform duration-300" strokeWidth={3} />
+            <span className="font-bold tracking-tight text-sm">Aggiungi</span>
           </Button>
         </div>
       )}
 
       {/* --- POPUP AGGIUNGI (Dialog) --- */}
       <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
-        <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto rounded-[2rem] border-none shadow-2xl bg-white">
+        <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto bc-dark-scroll rounded-[2rem] border-none shadow-2xl bg-white">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold tracking-tight">Nuovo Movimento</DialogTitle>
             <DialogDescription className="font-medium text-slate-500">
@@ -490,29 +580,8 @@ export default function App() {
         </DialogContent>
       </Dialog>
 
-      {/* --- HEADER MOBILE CON LOGO E NOME APP (solo dentro le singole app) --- */}
-      {!isHome && (
-        <div className="md:hidden sticky top-0 z-40 px-5 py-3 bg-white border-b flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => setActiveTab('home')}
-            className="flex items-center gap-2.5 text-lg font-black tracking-tight"
-          >
-            <BrandLogo
-              variant={brand.mainIcon}
-              size={28}
-              accentColor={brand.accentColor}
-              bgColor={brand.bgColor}
-            />
-            <span>{brand.appName}</span>
-          </button>
-          <span className="text-[11px] font-bold text-slate-500">{currentAuthor}</span>
-        </div>
-      )}
-
-      {/* --- CONTENUTO PRINCIPALE --- */}
-      <main className="max-w-5xl mx-auto p-5 md:p-10 space-y-8">
-        
+      {/* --- CONTENUTO PRINCIPALE (spazio vuoto in fondo su mobile da variabile unica) --- */}
+      <main className="max-w-5xl mx-auto p-4 md:p-10 bc-mobile-main-clearance md:pb-10 space-y-6 md:space-y-8">
         {activeTab === 'home' && (
           <Home
             transactions={transactions}
@@ -558,7 +627,7 @@ export default function App() {
           <Piano settings={settings} appParams={appParams} onOpenConti={() => setActiveTab('patrimonio')} onOpenSettings={() => setActiveTab('settings')} />
         )}
 
-        {activeTab === 'vacanze' && (
+        {activeTab === APP_SECTIONS.viaggi.defaultTab && (
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
             <Vacanze transactions={transactions} settings={settings} brand={brand} />
           </div>
@@ -652,41 +721,40 @@ export default function App() {
               userId={user.uid}
               user={user}
               onOpenTab={setActiveTab}
+              onProfileUpdated={() => setProfileVersion((v) => v + 1)}
               transactions={transactions}
               brand={brand}
             />
           </div>
         )}
-
       </main>
       <Toaster position="top-center" richColors />
     </div>
   );
 }
 
-// Componente helper per la navigazione
-function NavItem({ icon: Icon, label, active, onClick }) {
+function DesktopNavItem({ icon: Icon, label, active, onClick }) {
   return (
-    <button 
-      onClick={onClick} 
-      className={`flex flex-col md:flex-row items-center gap-3 p-2.5 rounded-2xl transition-all w-full ${
-        active 
-        ? 'bc-nav-active shadow-lg' 
-        : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex items-center gap-3 p-2.5 rounded-2xl transition-all w-full ${
+        active
+          ? 'bc-nav-active shadow-lg'
+          : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
       }`}
     >
       <Icon size={19} strokeWidth={active ? 2.5 : 2} />
-      <span className="text-[10px] md:text-sm font-bold uppercase tracking-tight">{label}</span>
+      <span className="text-sm font-bold uppercase tracking-tight">{label}</span>
     </button>
   );
 }
 
-// Schermata di Login (Brand dinamico Basecamp)
 function LoginScreen({ brand }) {
   const [email, setEmail] = useState('');
   const [pass, setPass] = useState('');
   const appName = brand?.appName || 'Basecamp';
-  
+
   const handleLogin = (e) => {
     e.preventDefault();
     signInWithEmailAndPassword(auth, email, pass).catch(() =>
@@ -720,32 +788,32 @@ function LoginScreen({ brand }) {
             Accedi al tuo hub personale
           </p>
         </div>
-        
+
         <div className="space-y-4">
           <div className="space-y-1">
-            <label htmlFor="login-email" className="text-[10px] font-black uppercase text-slate-400">
+            <label htmlFor="login-email" className="text-xs font-black uppercase text-slate-400">
               Email
             </label>
-            <input 
+            <input
               id="login-email"
               name="email"
-              type="email" 
-              placeholder="Email" 
-              className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl outline-none transition text-sm font-bold" 
-              onChange={(e) => setEmail(e.target.value)} 
+              type="email"
+              placeholder="Email"
+              className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl outline-none transition text-sm font-bold"
+              onChange={(e) => setEmail(e.target.value)}
             />
           </div>
           <div className="space-y-1">
-            <label htmlFor="login-password" className="text-[10px] font-black uppercase text-slate-400">
+            <label htmlFor="login-password" className="text-xs font-black uppercase text-slate-400">
               Password
             </label>
-            <input 
+            <input
               id="login-password"
               name="password"
-              type="password" 
-              placeholder="Password" 
-              className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl outline-none transition text-sm font-bold" 
-              onChange={(e) => setPass(e.target.value)} 
+              type="password"
+              placeholder="Password"
+              className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl outline-none transition text-sm font-bold"
+              onChange={(e) => setPass(e.target.value)}
             />
           </div>
           <button
@@ -799,7 +867,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { getAuthorName } from '../utils/authUser';
-import {
+import { formatCurrency,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
@@ -1499,7 +1567,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getAuth } from 'firebase/auth';
-import { getAuthorName } from '../utils/authUser';
+import { getAuthorName, resolveAuthorDisplay } from '../utils/authUser';
 import {
   getAccountsList,
   getTransactionTipo,
@@ -1734,7 +1802,7 @@ export default function AddTransaction({
     await executeSave(transactionData);
   };
 
-  const displayAuthor = editData?.creato_da || currentAuthor;
+  const displayAuthor = editData ? resolveAuthorDisplay(editData, currentUser) : currentAuthor;
   const activeCategories = categoriesData[tipo] || categoriesData.uscita;
 
   return (
@@ -2061,7 +2129,7 @@ import {
 } from "recharts";
 import { Activity, PieChart as PieIcon, TrendingUp, Palmtree, Target, Radar as RadarIcon, Sparkles } from "lucide-react";
 import LastUpdatedBar from "./LastUpdatedBar";
-import {
+import { formatCurrency,
   getMonthlyBudget,
   getTransactionDate,
   getTransactionTipo,
@@ -2285,7 +2353,7 @@ export default function AdvancedAnalytics({ transactions, settings }) {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={cashflowData}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: "bold" }} />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 12, fontWeight: "bold" }} />
                 <YAxis hide />
                 <RechartsTooltip contentStyle={tooltipStyle} cursor={{ fill: "transparent" }} />
                 <Legend iconType="circle" wrapperStyle={{ fontSize: "12px", fontWeight: "bold" }} />
@@ -2306,7 +2374,7 @@ export default function AdvancedAnalytics({ transactions, settings }) {
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={dailyTrendData}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: "bold" }} />
+                <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 12, fontWeight: "bold" }} />
                 <YAxis hide domain={["auto", "auto"]} />
                 <RechartsTooltip contentStyle={tooltipStyle} />
                 <Line type="monotone" dataKey="Totale" stroke="#f97316" strokeWidth={4} dot={false} activeDot={{ r: 6 }} />
@@ -2331,7 +2399,7 @@ export default function AdvancedAnalytics({ transactions, settings }) {
                     ))}
                   </Pie>
                   <RechartsTooltip contentStyle={tooltipStyle} />
-                  <Legend iconType="circle" layout="vertical" verticalAlign="middle" align="right" wrapperStyle={{ fontSize: "11px", fontWeight: "bold" }} />
+                  <Legend iconType="circle" layout="vertical" verticalAlign="middle" align="right" wrapperStyle={{ fontSize: "12px", fontWeight: "bold" }} />
                 </PieChart>
               </ResponsiveContainer>
             ) : (
@@ -2381,7 +2449,7 @@ export default function AdvancedAnalytics({ transactions, settings }) {
             <ResponsiveContainer width="100%" height="100%">
               <RadarChart cx="50%" cy="50%" outerRadius="70%" data={radarData}>
                 <PolarGrid stroke="#f1f5f9" />
-                <PolarAngleAxis dataKey="subject" tick={{ fontSize: 10, fontWeight: "bold", fill: "#94a3b8" }} />
+                <PolarAngleAxis dataKey="subject" tick={{ fontSize: 12, fontWeight: "bold", fill: "#94a3b8" }} />
                 <Radar name="Spesa" dataKey="A" stroke="#6366f1" fill="#6366f1" fillOpacity={0.4} />
                 <RechartsTooltip contentStyle={tooltipStyle} />
               </RadarChart>
@@ -2426,7 +2494,7 @@ export default function AdvancedAnalytics({ transactions, settings }) {
               <ResponsiveContainer width="100%" height="100%">
                 <ScatterChart margin={{ top: 20, right: 30, bottom: 20, left: -20 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis type="number" dataKey="giorno" name="Giorno" domain={[1, 31]} tickCount={10} axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: "bold" }} label={{ value: "Giorno del mese", position: "insideBottom", offset: -10, fontSize: 10, fill: "#94a3b8" }} />
+                  <XAxis type="number" dataKey="giorno" name="Giorno" domain={[1, 31]} tickCount={10} axisLine={false} tickLine={false} tick={{ fontSize: 12, fontWeight: "bold" }} label={{ value: "Giorno del mese", position: "insideBottom", offset: -10, fontSize: 12, fill: "#94a3b8" }} />
                   <YAxis type="number" dataKey="categoriaNum" name="Cat" domain={[0, 8]} hide />
                   <ZAxis type="number" dataKey="importo" range={[50, 800]} name="Importo" />
                   <RechartsTooltip 
@@ -2456,6 +2524,8 @@ export default function AdvancedAnalytics({ transactions, settings }) {
     </div>
   );
 }
+
+
 
 === src/components/BrandIcons.jsx ===
 import React from "react";
@@ -2784,7 +2854,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { getAuthorName } from "../utils/authUser";
-import {
+import { formatCurrency,
   getMonthlyBudget,
   getTransactionDate,
   getTransactionTipo,
@@ -2828,13 +2898,7 @@ function createInitialBudgetDoc() {
 }
 
 function formatEuro(val) {
-  if (val === null || val === undefined || val === "" || Number.isNaN(Number(val))) {
-    return "da definire";
-  }
-  return `€ ${Number(val).toLocaleString("it-IT", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+  return formatCurrency(val);
 }
 
 function isSubscriptionActiveInMonth(sub, year, monthIdx) {
@@ -4283,8 +4347,8 @@ import {
   Edit2,
   Landmark,
 } from "lucide-react";
-import { getAuthorName } from "../utils/authUser";
-import {
+import { getAuthorName, resolveAuthorDisplay } from "../utils/authUser";
+import { formatCurrency,
   getMonthlyBudget,
   getTransactionDate,
   isInternalTransfer,
@@ -4336,10 +4400,7 @@ function generateFridays(startIso, endIso) {
 }
 
 function formatEuro(val) {
-  return `€ ${Number(val || 0).toLocaleString("it-IT", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+  return formatCurrency(val);
 }
 
 function getCreatedMillis(t) {
@@ -5256,7 +5317,7 @@ export default function CheckIn({ transactions = [], settings = null }) {
                             e.creato_da === "Instinct" ? "text-blue-600" : "text-slate-700"
                           }
                         >
-                          {e.creato_da || "Gioele"}
+                          {resolveAuthorDisplay(e, user)}
                         </span>
                       </p>
                     </>
@@ -5275,7 +5336,7 @@ export default function CheckIn({ transactions = [], settings = null }) {
 
 === src/components/Dashboard.jsx ===
 import React, { useMemo, useState, useEffect } from "react";
-import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
+import { userQuery } from "../utils/userScope";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import {
@@ -5304,17 +5365,18 @@ import {
   HelpCircle,
 } from "lucide-react";
 import { getAuth } from "firebase/auth";
-import { collection, query, onSnapshot } from "firebase/firestore";
+import { onSnapshot } from "firebase/firestore";
 import { db } from "../firebase/config";
 import { Badge } from "@/components/ui/badge";
 import LastUpdatedBar from "./LastUpdatedBar";
 import { SectionIcon } from "./BrandIcons";
+import { getSectionName } from "../utils/sectionsConfig";
 import {
-  getMonthlyBudget,
+  formatCurrency,
+  computeMonthlyBudgetStatus,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
-  countsInBudget,
   getLinkedRefundsMap,
   getNetExpenseAmount,
 } from "../utils/financeUtils";
@@ -5372,7 +5434,26 @@ export default function Dashboard({ transactions, settings, appParams = null, br
     return Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp);
   }, [transactions, currentMonthKey]);
 
-  const monthlyBudget = getMonthlyBudget(settings, appParams) ?? 0;
+  // Unica funzione condivisa per il budget (identica alla Home!)
+  const budgetStatus = useMemo(
+    () =>
+      computeMonthlyBudgetStatus(
+        transactions,
+        settings,
+        appParams,
+        selectedYear,
+        selectedMonthIdx
+      ),
+    [transactions, settings, appParams, selectedYear, selectedMonthIdx]
+  );
+
+  const monthlyBudget = budgetStatus.budget;
+  const budgetExpensesMonth = budgetStatus.spent;
+  const budgetRimanente = budgetStatus.remaining;
+  const realPercent = budgetStatus.percent;
+  const isOverBudget = budgetStatus.isOverBudget;
+  const isWarning = budgetStatus.isWarning;
+
   const config = useMemo(
     () => ({
       happinessCategories: settings?.happinessCategories || [
@@ -5394,13 +5475,10 @@ export default function Dashboard({ transactions, settings, appParams = null, br
     });
   }, [transactions, selectedMonthIdx, selectedYear]);
 
-  // Calcoli netti: le spese collegate a un rimborso contano al netto (spesa - rimborso),
-  // e i rimborsi collegati non vengono sommati doppiamente nelle entrate.
   const {
     monthExpensesTotal,
     monthIncomesTotal,
     monthNetBalance,
-    budgetExpensesMonth,
     expensesDataMonth,
   } = useMemo(() => {
     const monthExps = monthRealTransactions.filter(
@@ -5412,7 +5490,6 @@ export default function Dashboard({ transactions, settings, appParams = null, br
       if (tipo === "rimborso" && !t.rimborsa_movimento) return true;
       return false;
     });
-    const budgetExps = monthRealTransactions.filter((t) => countsInBudget(t));
 
     const sumMonthExps = monthExps.reduce(
       (acc, curr) => acc + getNetExpenseAmount(curr, refundsMap),
@@ -5422,26 +5499,44 @@ export default function Dashboard({ transactions, settings, appParams = null, br
       (acc, curr) => acc + Number(curr.amount || 0),
       0
     );
-    const sumBudgetExps = budgetExps.reduce(
-      (acc, curr) => acc + getNetExpenseAmount(curr, refundsMap),
-      0
-    );
 
     return {
       monthExpensesTotal: sumMonthExps,
       monthIncomesTotal: sumMonthIncs,
       monthNetBalance: sumMonthIncs - sumMonthExps,
-      budgetExpensesMonth: sumBudgetExps,
       expensesDataMonth: monthExps,
     };
   }, [monthRealTransactions, refundsMap]);
 
-  const budgetRimanente = monthlyBudget - budgetExpensesMonth;
-  const budgetGiornalieroSostenibile = (budgetRimanente / giorniRimanenti).toFixed(2);
-  const progressPercent = Math.max(
-    0,
-    Math.min((budgetExpensesMonth / monthlyBudget) * 100, 100)
-  );
+  // Calcolo Ritmo Giornaliero: se budget finito (<= 0), mostra "Budget esaurito"
+  const dailyPaceInfo = useMemo(() => {
+    if (monthlyBudget === null || budgetRimanente === null) {
+      return {
+        exhausted: false,
+        mainText: "Da definire",
+        subText: "Imposta il budget in Impostazioni",
+      };
+    }
+    if (budgetRimanente <= 0) {
+      const excess = Math.abs(budgetRimanente);
+      return {
+        exhausted: true,
+        mainText: "Budget esaurito",
+        subText:
+          excess > 0
+            ? `Superato di ${formatCurrency(excess)}`
+            : "Limite mensile raggiunto",
+      };
+    }
+    const perDay = budgetRimanente / giorniRimanenti;
+    return {
+      exhausted: false,
+      mainText: formatCurrency(perDay),
+      subText: isCurrentCalendarMonth
+        ? `Sostenibile per ${giorniRimanenti} gg`
+        : `Media residua su ${ultimoGiornoMese} gg`,
+    };
+  }, [monthlyBudget, budgetRimanente, giorniRimanenti, isCurrentCalendarMonth, ultimoGiornoMese]);
 
   // WIDGET EXTRA: VOTO GIORNATA
   const valutazioneOggi = useMemo(() => {
@@ -5460,7 +5555,7 @@ export default function Dashboard({ transactions, settings, appParams = null, br
         return acc;
       }, 0);
 
-    const mediaIdeale = monthlyBudget / 30;
+    const mediaIdeale = (monthlyBudget || 0) / 30;
 
     if (spesaNettaOggi <= config.votoSoglie.S)
       return {
@@ -5578,16 +5673,20 @@ export default function Dashboard({ transactions, settings, appParams = null, br
     return unsubscribe;
   }, [user]);
 
+  const barScalePercent = realPercent !== null ? Math.min(realPercent, 100) : 0;
+
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 pb-10">
+    <div className="space-y-6 animate-in fade-in duration-500">
       <div className="flex items-center gap-2.5 px-1">
         <SectionIcon section="soldi" variant={brand?.sectionIcons?.soldi} size={24} color="var(--bc-accent)" />
-        <h2 className="text-2xl font-black text-slate-900 tracking-tight">Soldi — Money Tracker</h2>
+        <h2 className="text-2xl font-black text-slate-900 tracking-tight">
+          {getSectionName(brand, "soldi")}
+        </h2>
       </div>
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 px-1">
         <LastUpdatedBar items={[...transactions, ...subscriptions, settings]} />
         <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-          <SelectTrigger className="w-48 bg-white border border-slate-200 rounded-xl font-bold h-10 shadow-sm capitalize">
+          <SelectTrigger className="w-48 bg-white border border-slate-200 rounded-xl font-bold h-11 shadow-sm capitalize">
             <SelectValue placeholder="Seleziona Mese" />
           </SelectTrigger>
           <SelectContent className="rounded-xl border-none shadow-2xl">
@@ -5602,99 +5701,94 @@ export default function Dashboard({ transactions, settings, appParams = null, br
 
       {/* HEADER: BILANCIO DEL MESE & DISCIPLINA MENSILE */}
       <div className="space-y-4">
-        <Card className="border-none shadow-2xl bg-slate-900 text-white rounded-[2.5rem] overflow-hidden relative p-8">
-          <div className="absolute top-0 right-0 p-8 opacity-10">
+        <Card className="border-none shadow-2xl bg-slate-900 text-white rounded-[2.5rem] overflow-hidden relative p-6 sm:p-8">
+          <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
             <BarChart3 size={120} />
           </div>
 
           <div className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-6">
             <div>
-              <p className="text-slate-400 text-[10px] font-black uppercase tracking-[0.2em] mb-2 capitalize">
+              <p className="text-slate-400 text-xs font-black uppercase tracking-wider mb-2 capitalize">
                 Bilancio {selectedMonthLabel}
               </p>
               <div className="flex items-baseline gap-2">
                 <span
-                  className={`text-5xl md:text-6xl font-black tracking-tighter ${
+                  data-testid="soldi-bilancio-mese"
+                  className={`text-4xl sm:text-5xl md:text-6xl font-black tracking-tighter ${
                     monthNetBalance >= 0 ? "text-emerald-400" : "text-rose-400"
                   }`}
                 >
-                  {monthNetBalance >= 0 ? "+" : "-"}€
-                  {Math.abs(monthNetBalance).toLocaleString("it-IT", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                  {formatCurrency(monthNetBalance, { showPlus: true })}
                 </span>
               </div>
-              <p className="text-[10px] text-slate-400 font-medium mt-2">
+              <p className="text-xs text-slate-400 font-medium mt-2">
                 Entrate meno uscite nette del mese (esclusi trasferimenti PAC / deposito)
               </p>
             </div>
 
-            <div className="flex gap-6 border-l border-slate-800 pl-6">
+            <div className="flex flex-wrap gap-6 border-t md:border-t-0 md:border-l border-slate-800 pt-4 md:pt-0 md:pl-6">
               <div>
-                <p className="text-slate-500 text-[8px] font-black uppercase mb-1">
+                <p className="text-slate-500 text-xs font-black uppercase mb-1">
                   Uscite {selectedMonthShort}
                 </p>
                 <p className="text-red-400 font-black text-lg">
-                  -€
-                  {monthExpensesTotal.toLocaleString("it-IT", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                  {formatCurrency(-Math.abs(monthExpensesTotal))}
                 </p>
               </div>
               <div>
-                <p className="text-slate-500 text-[8px] font-black uppercase mb-1">
+                <p className="text-slate-500 text-xs font-black uppercase mb-1">
                   Entrate {selectedMonthShort}
                 </p>
                 <p className="text-green-400 font-black text-lg">
-                  +€
-                  {monthIncomesTotal.toLocaleString("it-IT", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                  {formatCurrency(monthIncomesTotal, { showPlus: true })}
                 </p>
               </div>
             </div>
           </div>
 
-          {/* BARRA PROGRESSO (BUDGET UNICO, AL NETTO DEI RIMBORSI E SENZA FUORI BUDGET) */}
-          <div className="mt-10 pt-6 border-t border-slate-800/50">
-            <div className="flex justify-between items-end mb-3">
+          {/* BARRA PROGRESSO (BUDGET UNICO: supporta >100% e allerta visiva) */}
+          <div className="mt-8 pt-6 border-t border-slate-800/50">
+            <div className="flex flex-wrap justify-between items-end gap-2 mb-3">
               <div>
-                <p className="text-slate-400 text-[9px] font-black uppercase tracking-widest mb-1">
+                <p className="text-slate-400 text-xs font-black uppercase tracking-wider mb-1">
                   Disciplina Mensile
                 </p>
-                <p className="text-xs font-bold">
-                  €
-                  {budgetExpensesMonth.toLocaleString("it-IT", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}{" "}
-                  <span className="text-slate-500">spesi su budget di</span> €
-                  {monthlyBudget.toLocaleString("it-IT", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                <p
+                  data-testid="soldi-budget-riepilogo"
+                  className="text-xs sm:text-sm font-bold"
+                >
+                  {formatCurrency(budgetExpensesMonth)}{" "}
+                  <span className="text-slate-500">spesi su budget di</span>{" "}
+                  {formatCurrency(monthlyBudget)}
+                  {isOverBudget && budgetRimanente !== null && (
+                    <span className="ml-2 text-rose-400 font-black">
+                      (+{formatCurrency(Math.abs(budgetRimanente))} oltre il limite)
+                    </span>
+                  )}
                 </p>
               </div>
               <Badge
-                className={`rounded-lg font-black text-[10px] ${
-                  progressPercent > 90 ? "bg-rose-500" : "bg-blue-600"
+                data-testid="soldi-budget-percent"
+                className={`rounded-lg font-black text-xs px-2.5 py-1 ${
+                  isOverBudget || isWarning ? "bg-rose-500 text-white" : "bg-blue-600"
                 }`}
               >
-                {progressPercent.toFixed(0)}% UTILIZZATO
+                {realPercent !== null ? `${realPercent}% UTILIZZATO` : "DA DEFINIRE"}
               </Badge>
             </div>
 
-            <Progress
-              value={progressPercent}
-              className="h-2 bg-slate-800 indicator-blue"
-            />
+            <div className="relative">
+              <Progress
+                value={barScalePercent}
+                className={`h-2.5 bg-slate-800 indicator-blue ${
+                  isOverBudget ? "ring-2 ring-rose-500/60" : ""
+                }`}
+              />
+            </div>
             <style
               dangerouslySetInnerHTML={{
                 __html: `.indicator-blue > div { background-color: ${
-                  progressPercent > 90 ? "#ef4444" : "#3b82f6"
+                  isOverBudget || isWarning ? "#ef4444" : "#3b82f6"
                 } !important; transition: all 0.5s ease; }`,
               }}
             />
@@ -5705,8 +5799,8 @@ export default function Dashboard({ transactions, settings, appParams = null, br
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <Card className={`${showExtraWidgets ? "md:col-span-2" : "md:col-span-3"} border-none shadow-lg bg-white rounded-[2rem] overflow-hidden`}>
           <CardHeader className="pb-2">
-            <CardTitle className="text-slate-400 text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
-              <History size={14} className="text-blue-500" /> Trend Netto ultimi
+            <CardTitle className="text-slate-400 text-xs font-black uppercase tracking-wider flex items-center gap-2">
+              <History size={15} className="text-blue-500" /> Trend Netto ultimi
               10 giorni
             </CardTitle>
           </CardHeader>
@@ -5722,11 +5816,12 @@ export default function Dashboard({ transactions, settings, appParams = null, br
                   dataKey="data"
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fontSize: 10, fontWeight: 700, fill: "#94a3b8" }}
+                  tick={{ fontSize: 12, fontWeight: 700, fill: "#94a3b8" }}
                   dy={10}
                 />
                 <YAxis hide domain={["auto", "auto"]} />
                 <Tooltip
+                  formatter={(value) => [formatCurrency(value), "Netto"]}
                   contentStyle={{
                     borderRadius: "16px",
                     border: "none",
@@ -5761,11 +5856,11 @@ export default function Dashboard({ transactions, settings, appParams = null, br
               {valutazioneOggi.voto}
             </div>
             <h4
-              className={`font-black text-xs uppercase tracking-widest ${valutazioneOggi.color}`}
+              className={`font-black text-xs uppercase tracking-wider ${valutazioneOggi.color}`}
             >
               {valutazioneOggi.label}
             </h4>
-            <p className="text-slate-500 text-[11px] font-medium mt-2 leading-tight">
+            <p className="text-slate-500 text-xs font-medium mt-2 leading-tight">
               {valutazioneOggi.desc}
             </p>
           </Card>
@@ -5798,14 +5893,14 @@ export default function Dashboard({ transactions, settings, appParams = null, br
               <div className="p-2 bg-white rounded-xl shadow-sm">
                 <Heart className="text-pink-500" size={20} />
               </div>
-              <p className="text-[10px] font-black text-pink-900 uppercase tracking-widest">
+              <p className="text-xs font-black text-pink-900 uppercase tracking-wider">
                 Qualità Spesa
               </p>
             </div>
             <div className="text-4xl font-black text-pink-600">
               {indiceFelicita}%
             </div>
-            <p className="text-[11px] text-pink-700/70 font-medium mt-2 leading-tight uppercase italic">
+            <p className="text-xs text-pink-700/70 font-medium mt-2 leading-tight uppercase italic">
               del budget è andato in ciò che ami.
             </p>
           </Card>
@@ -5816,7 +5911,7 @@ export default function Dashboard({ transactions, settings, appParams = null, br
             <div className="p-2 bg-white rounded-xl shadow-sm">
               <HelpCircle className="text-slate-600" size={20} />
             </div>
-            <p className="text-[10px] font-black text-slate-900 uppercase tracking-widest">
+            <p className="text-xs font-black text-slate-900 uppercase tracking-wider">
               Dimenticato?
             </p>
           </div>
@@ -5824,26 +5919,49 @@ export default function Dashboard({ transactions, settings, appParams = null, br
             Hai inserito i rimborsi o i micro-acquisti di oggi?
           </p>
           {suggerimenti.length > 0 && (
-            <div className="mt-4 p-2 bg-white rounded-lg text-[10px] font-bold text-slate-400 uppercase tracking-tighter text-center border border-dashed border-slate-300">
+            <div className="mt-4 p-2.5 bg-white rounded-lg text-xs font-bold text-slate-400 uppercase tracking-tight text-center border border-dashed border-slate-300">
               Esempio: {suggerimenti[0].label}
             </div>
           )}
         </Card>
 
-        <Card className="border-none shadow-lg rounded-[2rem] bg-yellow-50 p-6 border border-yellow-100 flex flex-col justify-center">
+        <Card
+          id="card-ritmo-giornaliero"
+          data-testid="card-ritmo-giornaliero"
+          className={`border-none shadow-lg rounded-[2rem] p-6 border flex flex-col justify-center ${
+            dailyPaceInfo.exhausted
+              ? "bg-rose-50 border-rose-200"
+              : "bg-yellow-50 border-yellow-100"
+          }`}
+        >
           <div className="flex items-center gap-3 mb-2">
-            <Zap className="text-yellow-600" size={20} />
-            <p className="text-[10px] font-black text-yellow-900 uppercase tracking-widest text-center">
+            <Zap
+              className={dailyPaceInfo.exhausted ? "text-rose-500" : "text-yellow-600"}
+              size={20}
+            />
+            <p
+              className={`text-xs font-black uppercase tracking-wider ${
+                dailyPaceInfo.exhausted ? "text-rose-700" : "text-yellow-900"
+              }`}
+            >
               Ritmo Giornaliero
             </p>
           </div>
-          <div className="text-3xl font-black text-yellow-700">
-            €{budgetGiornalieroSostenibile}
+          <div
+            data-testid="ritmo-giornaliero-valore"
+            className={`text-2xl sm:text-3xl font-black ${
+              dailyPaceInfo.exhausted ? "text-rose-600" : "text-yellow-700"
+            }`}
+          >
+            {dailyPaceInfo.mainText}
           </div>
-          <p className="text-[10px] text-yellow-800/60 font-bold uppercase mt-1 tracking-tighter">
-            {isCurrentCalendarMonth
-              ? `Sostenibile per ${giorniRimanenti} gg`
-              : `Media residua su ${ultimoGiornoMese} gg`}
+          <p
+            data-testid="ritmo-giornaliero-sottotitolo"
+            className={`text-xs font-bold uppercase mt-1 tracking-tight ${
+              dailyPaceInfo.exhausted ? "text-rose-600" : "text-yellow-800/70"
+            }`}
+          >
+            {dailyPaceInfo.subText}
           </p>
         </Card>
       </div>
@@ -5858,11 +5976,11 @@ function QuickStat({ label, value, icon: Icon, color, sub }) {
         <Icon size={20} />
       </div>
       <div>
-        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">
+        <p className="text-xs font-black text-slate-400 uppercase tracking-wider leading-none mb-1">
           {label}
         </p>
         <p className="text-lg font-black text-slate-900">{value}</p>
-        <p className="text-[8px] text-slate-400 font-bold uppercase tracking-tighter">
+        <p className="text-xs text-slate-400 font-bold uppercase tracking-tight">
           {sub}
         </p>
       </div>
@@ -5918,6 +6036,7 @@ import {
 import { getAuthorName } from "../utils/authUser";
 import LastUpdatedBar from "./LastUpdatedBar";
 import { SectionIcon } from "./BrandIcons";
+import { getSectionName } from "../utils/sectionsConfig";
 import FerieRegistro from "./FerieRegistro";
 import FerieCruscotto from "./FerieCruscotto";
 import FerieBancaOre from "./FerieBancaOre";
@@ -6312,9 +6431,9 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
             <SectionIcon section="ferie" variant={brand?.sectionIcons?.ferie} size={26} color="var(--bc-accent)" />
-            Ferie e Banca Ore
+            {getSectionName(brand, "ferie")}
           </h2>
-          <p className="text-slate-500 text-xs font-medium mt-1">
+          <p className="hidden md:block text-slate-500 text-xs font-medium mt-1">
             Registro assenze, dotazioni annue, scadenze, orario di lavoro e festività aziendali.
           </p>
           <LastUpdatedBar items={[...records, config]} />
@@ -6332,9 +6451,45 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
         )}
       </header>
 
-      {/* SELETTORE ANNO + SUB-TAB */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-        <div className="flex items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-100 shadow-sm">
+      {/* SELETTORE ANNO + SUB-TAB (Mobile: barra compatta <=48px; Desktop: schede complete) */}
+      <div className="md:hidden h-12 flex items-center gap-2">
+        <select
+          id="ferie-mobile-year"
+          aria-label="Anno Ferie"
+          value={selectedYear}
+          onChange={(e) => setSelectedYear(e.target.value)}
+          className="h-11 px-3 rounded-xl border border-slate-200 text-xs font-black shrink-0"
+        >
+          {availableYears.map((yr) => (
+            <option key={yr} value={yr}>
+              {yr}
+            </option>
+          ))}
+        </select>
+
+        <select
+          id="ferie-mobile-subtab"
+          data-testid="ferie-mobile-subtab"
+          aria-label="Vista interna Ferie"
+          value={subTab}
+          onChange={(e) => setSubTab(e.target.value)}
+          className="h-11 flex-1 min-w-0 px-3 rounded-xl border border-slate-200 text-xs font-black"
+        >
+          <option value="registro">Registro ({yearRecordsCount})</option>
+          <option value="anno">Vista Anno</option>
+          <option value="piano2027">Piano 2027</option>
+          <option value="revisione">Revisione</option>
+          <option value="importa">Importa</option>
+          <option value="stato">Stato</option>
+          <option value="banca_ore">Banca ore</option>
+          <option value="dotazioni">Dotazioni & Scadenze</option>
+          <option value="orario">Orario & Blocchi</option>
+          <option value="festivita">Festività ({sortedHolidays.length})</option>
+        </select>
+      </div>
+
+      <div className="hidden md:flex flex-row justify-between items-center gap-3">
+        <div className="flex items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-100 shadow-sm shrink-0">
           {availableYears.map((yr) => (
             <button
               key={yr}
@@ -6342,8 +6497,8 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
               onClick={() => setSelectedYear(yr)}
               className={`px-4 py-2 rounded-xl text-xs font-black transition-all ${
                 selectedYear === yr
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+                  ? "bc-tab-active shadow-sm"
+                  : "bc-tab-inactive"
               }`}
             >
               {yr}
@@ -6353,13 +6508,13 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
             type="button"
             onClick={handleAddYear}
             title="Aggiungi nuovo anno"
-            className="px-2.5 py-2 rounded-xl text-xs font-black text-slate-400 hover:text-slate-900 hover:bg-slate-50"
+            className="px-2.5 py-2 rounded-xl text-xs font-black bc-tab-inactive"
           >
             <Plus size={14} />
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-100 shadow-sm w-full sm:w-auto">
+        <div className="flex flex-wrap gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-100 shadow-sm">
           {[
             { id: "registro", label: `Registro (${yearRecordsCount})`, icon: ClipboardList },
             { id: "anno", label: "Vista Anno", icon: Grid3X3 },
@@ -6379,10 +6534,8 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
                 key={tab.id}
                 type="button"
                 onClick={() => setSubTab(tab.id)}
-                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black transition-all ${
-                  active
-                    ? "bg-slate-900 text-white shadow-sm"
-                    : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+                className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black transition-all ${
+                  active ? "bc-tab-active shadow-sm" : "bc-tab-inactive"
                 }`}
               >
                 <Icon size={14} />
@@ -8013,10 +8166,10 @@ export default function FerieBancaOre({ bancaOreDoc, records = [] }) {
 
 
 === src/components/FerieCruscotto.jsx ===
-import React, { useMemo } from "react";
+import React, { useState, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, Calculator, ChevronDown, ChevronRight } from "lucide-react";
 import { FERIE_CATEGORIES_META } from "../utils/ferieUtils";
 import { computeBancaOreState, formatOre } from "../utils/bancaOreUtils";
 
@@ -8035,15 +8188,10 @@ const ITALIAN_MONTHS = {
   dicembre: 11,
 };
 
-/**
- * Ricava una data di scadenza stimata dal testo del campo `scadenza` per l'anno selezionato.
- * Gestisce: "31/12 dell'anno", "31/12/2026", "Giugno 2028", ecc.
- */
 function resolveExpiryDate(scadenzaText, selectedYear) {
   const s = String(scadenzaText || "").toLowerCase().trim();
   if (!s || s.includes("nessuna")) return null;
 
-  // Formato DD/MM/YYYY
   const fullMatch = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
   if (fullMatch) {
     return new Date(
@@ -8056,7 +8204,6 @@ function resolveExpiryDate(scadenzaText, selectedYear) {
     );
   }
 
-  // Formato DD/MM (es. "31/12 dell'anno")
   const shortMatch = s.match(/(\d{1,2})\/(\d{1,2})/);
   if (shortMatch) {
     return new Date(
@@ -8069,7 +8216,6 @@ function resolveExpiryDate(scadenzaText, selectedYear) {
     );
   }
 
-  // Formato "mese YYYY" (es. "giugno 2028") -> ultimo giorno del mese
   for (const [mName, mIdx] of Object.entries(ITALIAN_MONTHS)) {
     const mRegex = new RegExp(`${mName}\\s+(\\d{4})`, "i");
     const m = s.match(mRegex);
@@ -8082,9 +8228,6 @@ function resolveExpiryDate(scadenzaText, selectedYear) {
   return null;
 }
 
-/**
- * Estrae eventuale limite massimo di riporto dal testo (es. "massimo 5 giorni" -> 5).
- */
 function resolveMaxRiporto(catId, riportoText, configLimiteGiorni) {
   if (catId === "ferie_giorni") {
     return configLimiteGiorni !== null && configLimiteGiorni !== undefined
@@ -8108,6 +8251,8 @@ function formatQty(val, unita) {
 }
 
 export default function FerieCruscotto({ records = [], config, bancaOreDoc = null, selectedYear }) {
+  const [showHowItWorks, setShowHowItWorks] = useState(false);
+
   const today = useMemo(() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -8143,7 +8288,6 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
         riporto: cat.defaultRiporto,
       };
 
-      // Banca ore: calcolo a differenza e lotti (Step 20)
       if (cat.isBancaOre) {
         return {
           ...cat,
@@ -8155,7 +8299,6 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
         };
       }
 
-      // Assenze giustificate: solo conteggio eventi
       if (!cat.consuma) {
         const fatti = catRecords.filter((r) => r.stato === "Fatto").length;
         const pianificati = catRecords.filter((r) => r.stato === "Pianificato").length;
@@ -8169,7 +8312,6 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
         };
       }
 
-      // Categorie a consumo standard
       const rawDot = yearDotazioni[cat.id]?.valore;
       const hasDotazione =
         rawDot !== "" && rawDot !== null && rawDot !== undefined && Number.isFinite(Number(rawDot));
@@ -8203,10 +8345,42 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
           ? Math.round((dotazione - usato - pianificato + Number.EPSILON) * 100) / 100
           : null;
 
-      // Calcolo avvisi testuali
+      const maxRiporto = resolveMaxRiporto(cat.id, scadObj.riporto, config?.limiteRiportoGiorni);
+
       const warnings = [];
+      let riportoExplanation = `Scadenza: ${scadObj.scadenza}.`;
+
+      if (maxRiporto !== null && residuoDopoPianificati !== null) {
+        if (residuoDopoPianificati > maxRiporto) {
+          const daPerdere =
+            Math.round((residuoDopoPianificati - maxRiporto + Number.EPSILON) * 100) / 100;
+          const fraseRiporto = `Al 31/12 ne riporti al massimo ${formatQty(
+            maxRiporto,
+            cat.unita
+          )}: usa gli altri ${formatQty(
+            daPerdere,
+            cat.unita
+          )} entro fine anno o li perdi (residuo ${formatQty(
+            residuoDopoPianificati,
+            cat.unita
+          )}). I ${formatQty(maxRiporto, cat.unita)} riportati scadono: ${scadObj.scadenza}.`;
+          warnings.push(fraseRiporto);
+          riportoExplanation = fraseRiporto;
+        } else {
+          riportoExplanation = `Al 31/12 riporti tutti i ${formatQty(
+            Math.max(0, residuoDopoPianificati),
+            cat.unita
+          )} residui (entro il limite massimo di ${formatQty(
+            maxRiporto,
+            cat.unita
+          )}). I ${formatQty(
+            Math.max(0, residuoDopoPianificati),
+            cat.unita
+          )} riportati scadono: ${scadObj.scadenza}.`;
+        }
+      }
+
       if (residuoDopoPianificati !== null && residuoDopoPianificati > 0) {
-        // 1. Scadenza entro 2 mesi
         const expiryDate = resolveExpiryDate(scadObj.scadenza, selectedYear);
         if (expiryDate && twoMonthsFromToday && expiryDate >= today && expiryDate <= twoMonthsFromToday) {
           warnings.push(
@@ -8221,19 +8395,6 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
               residuoDopoPianificati,
               cat.unita
             )}.`
-          );
-        }
-
-        // 2. Riporto oltre il massimo consentito (es. ferie in giorni > 5 al 31/12)
-        const maxRiporto = resolveMaxRiporto(cat.id, scadObj.riporto, config?.limiteRiportoGiorni);
-        if (maxRiporto !== null && residuoDopoPianificati > maxRiporto) {
-          const eccedenza =
-            Math.round((residuoDopoPianificati - maxRiporto + Number.EPSILON) * 100) / 100;
-          warnings.push(
-            `Riporto oltre il massimo consentito (${maxRiporto} ${cat.unita} al 31/12): residuo ${formatQty(
-              residuoDopoPianificati,
-              cat.unita
-            )} (+${formatQty(eccedenza, cat.unita)} in eccesso).`
           );
         }
       }
@@ -8252,12 +8413,14 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
         pianificato,
         disponibileOggi,
         residuoDopoPianificati,
+        maxRiporto,
+        riportoExplanation,
         scadenza: scadObj.scadenza,
         riporto: scadObj.riporto,
         warnings,
       };
     });
-  }, [config, yearRecords, selectedYear, today, twoMonthsFromToday, bancaOreState]);
+  }, [config, yearRecords, selectedYear, today, twoMonthsFromToday, bancaOreState, sogliaMesi]);
 
   const allWarnings = useMemo(
     () =>
@@ -8278,29 +8441,113 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
             Cruscotto Saldi — {selectedYear}
           </CardTitle>
           <p className="text-xs text-slate-500">
-            Riepilogo testuale live dal Registro: Disponibile oggi = Dotazione − Usato • Residuo = Dotazione − Usato − Pianificato.
+            Disponibile oggi = Dotazione − Usato • Residuo = Dotazione − Usato − Pianificato.
           </p>
         </div>
-        {allWarnings.length > 0 ? (
-          <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100 border-none text-[10px] font-black uppercase px-3 py-1">
-            {allWarnings.length} {allWarnings.length === 1 ? "avviso" : "avvisi"}
-          </Badge>
-        ) : (
-          <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-none text-[10px] font-black uppercase px-3 py-1 flex items-center gap-1">
-            <CheckCircle2 size={11} /> Nessun avviso
-          </Badge>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            id="btn-ferie-come-si-calcola"
+            data-testid="btn-ferie-come-si-calcola"
+            type="button"
+            aria-expanded={showHowItWorks}
+            onClick={() => setShowHowItWorks((prev) => !prev)}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-black bc-tab-inactive flex items-center gap-1.5"
+          >
+            <Calculator size={14} />
+            Come si calcola
+            {showHowItWorks ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </button>
+
+          {allWarnings.length > 0 ? (
+            <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100 border-none text-xs font-black uppercase px-3 py-1">
+              {allWarnings.length} {allWarnings.length === 1 ? "avviso" : "avvisi"}
+            </Badge>
+          ) : (
+            <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-none text-xs font-black uppercase px-3 py-1 flex items-center gap-1">
+              <CheckCircle2 size={12} /> Nessun avviso
+            </Badge>
+          )}
+        </div>
       </CardHeader>
 
       <CardContent className="p-5 space-y-4">
+        {/* RIQUADRO COMPRIMIBILE "COME SI CALCOLA" */}
+        {showHowItWorks && (
+          <div
+            id="ferie-come-si-calcola"
+            data-testid="ferie-come-si-calcola"
+            className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3 text-xs"
+          >
+            <p className="font-black uppercase text-slate-900 flex items-center gap-1.5">
+              <Calculator size={14} className="text-blue-600" />
+              Come si calcolano i numeri mostrati ({selectedYear})
+            </p>
+            <div className="space-y-2.5 divide-y divide-slate-200">
+              {rows
+                .filter((r) => r.mode === "consumo")
+                .map((r) => (
+                  <div key={r.id} className="pt-2.5 first:pt-0 space-y-1">
+                    <p className="font-black text-slate-900">{r.nome}</p>
+                    <p className="font-mono text-slate-700">
+                      • Dotazione (da Impostazioni): <strong>{formatQty(r.dotazione, r.unita)}</strong>
+                    </p>
+                    <p className="font-mono text-slate-700">
+                      • Usato (righe Registro "{selectedYear}" con stato Fatto):{" "}
+                      <strong>{formatQty(r.usato, r.unita)}</strong>
+                    </p>
+                    <p className="font-mono text-slate-700">
+                      • Pianificato (righe Registro "{selectedYear}" con stato Pianificato):{" "}
+                      <strong>{formatQty(r.pianificato, r.unita)}</strong>
+                    </p>
+                    <p className="font-mono text-slate-700">
+                      • Disponibile oggi = Dotazione − Usato ={" "}
+                      <strong>
+                        {r.dotazione !== null
+                          ? `${r.dotazione} − ${r.usato} = ${formatQty(r.disponibileOggi, r.unita)}`
+                          : "da definire"}
+                      </strong>
+                    </p>
+                    <p className="font-mono text-slate-700">
+                      • Residuo dopo pianificati = Dotazione − Usato − Pianificato ={" "}
+                      <strong>
+                        {r.dotazione !== null
+                          ? `${r.dotazione} − ${r.usato} − ${r.pianificato} = ${formatQty(
+                              r.residuoDopoPianificati,
+                              r.unita
+                            )}`
+                          : "da definire"}
+                      </strong>
+                    </p>
+                    <p className="text-amber-800 font-semibold">• {r.riportoExplanation}</p>
+                  </div>
+                ))}
+
+              <div className="pt-2.5 space-y-1">
+                <p className="font-black text-slate-900">Supplementare / Banca ore</p>
+                <p className="font-mono text-slate-700">
+                  • Saldo del momento = Ancora ({formatOre(bancaOreState.ancora.ore)} al{" "}
+                  {bancaOreState.ancora.data}) + Accrediti ({formatOre(bancaOreState.sommaAccrediti)}) − Usi Fatto (
+                  {formatOre(bancaOreState.sommaUsiFatti)}) ={" "}
+                  <strong>{formatOre(bancaOreState.saldoAttuale)}</strong>
+                </p>
+                <p className="font-mono text-slate-700">
+                  • Dopo pianificati = Saldo del momento − Usi Pianificato (
+                  {formatOre(bancaOreState.sommaUsiPianificati)}) ={" "}
+                  <strong>{formatOre(bancaOreState.saldoDopoPianificati)}</strong>
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* BANNER AVVISI TESTUALI IN EVIDENZA */}
         {allWarnings.length > 0 && (
           <div
             role="alert"
             className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-1.5"
           >
-            <p className="text-[10px] font-black uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
-              <AlertTriangle size={13} className="text-amber-600" />
+            <p className="text-xs font-black uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
+              <AlertTriangle size={14} className="text-amber-600" />
               Avvisi scadenze e riporti
             </p>
             {allWarnings.map((w, idx) => (
@@ -8345,7 +8592,7 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
                     {bo.lotti.map((lot) => (
                       <span key={lot.anno} className="font-semibold text-slate-600">
                         Lotto {lot.anno} (scade {lot.scadenzaLabel}):{" "}
@@ -8430,10 +8677,12 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
                   <span className="flex items-center gap-1">
-                    <Info size={11} className="text-slate-400" />
-                    Scadenza: <strong>{row.scadenza}</strong>
+                    <Info size={12} className="text-slate-400" />
+                    {row.maxRiporto !== null
+                      ? `Scadenza giorni riportati: ${row.scadenza}`
+                      : `Scadenza: ${row.scadenza}`}
                   </span>
                   {row.warnings.map((w, idx) => (
                     <span key={idx} className="text-amber-700 font-bold">
@@ -11783,29 +12032,23 @@ export default function FerieStato({
 
 === src/components/Home.jsx ===
 import React, { useState, useEffect, useMemo } from "react";
-import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
+import { userQuery, userConfigDoc } from "../utils/userScope";
 import { db } from "../firebase/config";
-import { collection, query, doc, onSnapshot } from "firebase/firestore";
+import { onSnapshot } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
-  Wallet,
-  CalendarDays,
-  Lightbulb,
-  Palmtree,
-  Settings as SettingsIcon,
   ArrowRight,
   Home as HomeIcon,
-  Dumbbell,
 } from "lucide-react";
 import {
-  getMonthlyBudget,
+  formatCurrency,
+  computeMonthlyBudgetStatus,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
-  countsInBudget,
   getLinkedRefundsMap,
   getNetExpenseAmount,
 } from "../utils/financeUtils";
@@ -11819,22 +12062,13 @@ import { FERIE_CATEGORIES_META, createInitialFerieConfig } from "../utils/ferieU
 import { computeBancaOreState, formatOre } from "../utils/bancaOreUtils";
 import { toMillis } from "../utils/ideeUtils";
 import { formatIsoDateIt } from "../utils/palestraUtils";
+import { APP_SECTIONS, getSectionName } from "../utils/sectionsConfig";
 import { SectionIcon } from "./BrandIcons";
 
 const ITALIAN_MONTHS = {
   gennaio: 0, febbraio: 1, marzo: 2, aprile: 3, maggio: 4, giugno: 5,
   luglio: 6, agosto: 7, settembre: 8, ottobre: 9, novembre: 10, dicembre: 11,
 };
-
-function formatEuro(val) {
-  if (val === null || val === undefined || Number.isNaN(Number(val))) {
-    return "da definire";
-  }
-  return `€ ${Number(val).toLocaleString("it-IT", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-}
 
 function isSubscriptionActiveInMonth(sub, year, monthIdx) {
   if (!sub.endDate) return true;
@@ -11967,17 +12201,26 @@ export default function Home({
   const oggi = new Date();
   const currentYear = oggi.getFullYear();
   const currentMonthIdx = oggi.getMonth();
-  const currentMonthKey = getCurrentMonthKey();
   const currentMonthLabel = oggi.toLocaleDateString("it-IT", {
     month: "long",
     year: "numeric",
   });
 
   // =========================================================================
-  // 1. SOLDI (MONEY TRACKER)
+  // 1. SOLDI (stessa funzione condivisa di calcolo budget della dashboard Soldi)
   // =========================================================================
   const refundsMap = useMemo(() => getLinkedRefundsMap(transactions), [transactions]);
-  const monthlyBudget = getMonthlyBudget(settings, appParams, currentMonthKey);
+  const budgetStatus = useMemo(
+    () =>
+      computeMonthlyBudgetStatus(
+        transactions,
+        settings,
+        appParams,
+        currentYear,
+        currentMonthIdx
+      ),
+    [transactions, settings, appParams, currentYear, currentMonthIdx]
+  );
 
   const soldiSummary = useMemo(() => {
     const monthTxs = transactions.filter((t) => {
@@ -11991,7 +12234,6 @@ export default function Home({
       const tipo = getTransactionTipo(t);
       return tipo === "entrata" || (tipo === "rimborso" && !t.rimborsa_movimento);
     });
-    const budgetTxs = monthTxs.filter((t) => !t.vacationId && countsInBudget(t));
 
     const totalOut = monthExpenses.reduce(
       (sum, t) => sum + getNetExpenseAmount(t, refundsMap),
@@ -12000,19 +12242,6 @@ export default function Home({
     const totalIn = monthIncomes.reduce((sum, t) => sum + Number(t.amount || 0), 0);
     const saldoMese = Math.round((totalIn - totalOut + Number.EPSILON) * 100) / 100;
 
-    const budgetUsato =
-      Math.round(
-        (budgetTxs.reduce((sum, t) => sum + getNetExpenseAmount(t, refundsMap), 0) +
-          Number.EPSILON) *
-          100
-      ) / 100;
-
-    const budgetPct =
-      monthlyBudget && monthlyBudget > 0
-        ? Math.min(999, Math.round((budgetUsato / monthlyBudget) * 100))
-        : null;
-
-    // Prossimo rinnovo fisso non ancora addebitato nel mese
     const pendingSubs = subscriptions
       .filter((s) => isSubscriptionActiveInMonth(s, currentYear, currentMonthIdx))
       .filter((s) => !isSubscriptionChargedInMonth(s, monthExpenses))
@@ -12022,16 +12251,13 @@ export default function Home({
 
     return {
       hasData: monthTxs.length > 0 || subscriptions.length > 0,
-      monthTxCount: monthTxs.length,
       saldoMese,
-      budgetUsato,
-      budgetPct,
       nextRenewal,
     };
-  }, [transactions, subscriptions, refundsMap, monthlyBudget, currentYear, currentMonthIdx]);
+  }, [transactions, subscriptions, refundsMap, currentYear, currentMonthIdx]);
 
   // =========================================================================
-  // 2. FERIE E BANCA ORE
+  // 2. FERIE
   // =========================================================================
   const ferieConfig = useMemo(
     () => buildFerieConfigFromAppParams(rawFerieConfig, appParams),
@@ -12064,7 +12290,6 @@ export default function Home({
 
     const boState = computeBancaOreState(bancaOreDoc, ferieRecords);
 
-    // Prossima scadenza in arrivo (categorie con residuo > 0 + lotti banca ore con residuo > 0)
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const candidates = [];
@@ -12108,7 +12333,7 @@ export default function Home({
   }, [ferieConfig, bancaOreDoc, ferieRecords, currentYear]);
 
   // =========================================================================
-  // 3. IDEE CONDIVISE
+  // 3. IDEE
   // =========================================================================
   const ideeSummary = useMemo(() => {
     const activeIdeas = ideas.filter(
@@ -12126,7 +12351,7 @@ export default function Home({
   }, [ideas]);
 
   // =========================================================================
-  // 4. VIAGGI PIANIFICATI
+  // 4. VIAGGI
   // =========================================================================
   const viaggiSummary = useMemo(() => {
     const upcoming = plannedTrips.filter(
@@ -12162,22 +12387,22 @@ export default function Home({
     <div
       id="hub-home-page"
       data-testid="hub-home-page"
-      className="space-y-6 animate-in fade-in duration-500 pb-20"
+      className="space-y-5 animate-in fade-in duration-500"
     >
       {/* HEADER */}
       <header className="space-y-1">
         <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-center gap-2.5">
-          <HomeIcon className="text-blue-600" size={28} />
+          <HomeIcon className="text-blue-600" size={26} />
           Home
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 font-medium">
-          Panoramica rapida di tutte le sezioni dell'hub in sola lettura ({currentMonthLabel}).
+          Panoramica rapida dell'hub ({currentMonthLabel}).
         </p>
       </header>
 
       {/* GRIGLIA CARD: 1 COLONNA SU TELEFONO, 2 SU DESKTOP */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* CARD 1: SOLDI (MONEY TRACKER) */}
+        {/* CARD 1: SOLDI */}
         <Card
           id="home-card-soldi"
           data-testid="home-card-soldi"
@@ -12188,14 +12413,14 @@ export default function Home({
               <div className="p-2 rounded-xl bg-blue-50 text-blue-600">
                 <SectionIcon section="soldi" variant={secIcons.soldi} size={18} />
               </div>
-              Soldi (Money Tracker)
+              {getSectionName(brand, "soldi")}
             </CardTitle>
             <Button
               id="home-open-soldi"
               data-testid="home-open-soldi"
               type="button"
               variant="outline"
-              onClick={() => onOpenTab("dashboard")}
+              onClick={() => onOpenTab(APP_SECTIONS.soldi.defaultTab)}
               className="min-h-[44px] px-4 rounded-xl text-xs font-black"
             >
               Apri <ArrowRight size={14} className="ml-1.5" />
@@ -12216,15 +12441,19 @@ export default function Home({
                       soldiSummary.saldoMese >= 0 ? "text-emerald-600" : "text-rose-600"
                     }`}
                   >
-                    {soldiSummary.saldoMese >= 0 ? "+" : ""}
-                    {formatEuro(soldiSummary.saldoMese)}
+                    {formatCurrency(soldiSummary.saldoMese, { showPlus: true })}
                   </span>
                 </div>
                 <div className="flex justify-between items-baseline gap-2 p-2.5 rounded-xl bg-slate-50">
                   <span className="text-slate-500 font-bold">Budget mensile usato</span>
-                  <span data-testid="home-soldi-budget" className="font-black text-slate-900">
-                    {formatEuro(soldiSummary.budgetUsato)} / {formatEuro(monthlyBudget)}
-                    {soldiSummary.budgetPct !== null ? ` (${soldiSummary.budgetPct}%)` : ""}
+                  <span
+                    data-testid="home-soldi-budget"
+                    className={`font-black ${
+                      budgetStatus.isOverBudget ? "text-rose-600" : "text-slate-900"
+                    }`}
+                  >
+                    {formatCurrency(budgetStatus.spent)} / {formatCurrency(budgetStatus.budget)}
+                    {budgetStatus.percent !== null ? ` (${budgetStatus.percent}%)` : ""}
                   </span>
                 </div>
                 <div className="flex justify-between items-baseline gap-2 p-2.5 rounded-xl bg-slate-50">
@@ -12235,7 +12464,7 @@ export default function Home({
                           soldiSummary.nextRenewal.dayOfMonth
                             ? ` (giorno ${soldiSummary.nextRenewal.dayOfMonth})`
                             : ""
-                        } — ${formatEuro(soldiSummary.nextRenewal.amount)}`
+                        } — ${formatCurrency(soldiSummary.nextRenewal.amount)}`
                       : "Tutti già addebitati"}
                   </span>
                 </div>
@@ -12244,7 +12473,7 @@ export default function Home({
           </CardContent>
         </Card>
 
-        {/* CARD 2: FERIE E BANCA ORE */}
+        {/* CARD 2: FERIE */}
         <Card
           id="home-card-ferie"
           data-testid="home-card-ferie"
@@ -12255,14 +12484,14 @@ export default function Home({
               <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600">
                 <SectionIcon section="ferie" variant={secIcons.ferie} size={18} />
               </div>
-              Ferie e banca ore
+              {getSectionName(brand, "ferie")}
             </CardTitle>
             <Button
               id="home-open-ferie"
               data-testid="home-open-ferie"
               type="button"
               variant="outline"
-              onClick={() => onOpenTab("ferie")}
+              onClick={() => onOpenTab(APP_SECTIONS.ferie.defaultTab)}
               className="min-h-[44px] px-4 rounded-xl text-xs font-black"
             >
               Apri <ArrowRight size={14} className="ml-1.5" />
@@ -12306,7 +12535,7 @@ export default function Home({
           </CardContent>
         </Card>
 
-        {/* CARD 3: IDEE CONDIVISE */}
+        {/* CARD 3: IDEE */}
         <Card
           id="home-card-idee"
           data-testid="home-card-idee"
@@ -12317,14 +12546,14 @@ export default function Home({
               <div className="p-2 rounded-xl bg-amber-50 text-amber-600">
                 <SectionIcon section="idee" variant={secIcons.idee} size={18} />
               </div>
-              Idee condivise
+              {getSectionName(brand, "idee")}
             </CardTitle>
             <Button
               id="home-open-idee"
               data-testid="home-open-idee"
               type="button"
               variant="outline"
-              onClick={() => onOpenTab("idee")}
+              onClick={() => onOpenTab(APP_SECTIONS.idee.defaultTab)}
               className="min-h-[44px] px-4 rounded-xl text-xs font-black"
             >
               Apri <ArrowRight size={14} className="ml-1.5" />
@@ -12347,7 +12576,7 @@ export default function Home({
                   </Badge>
                 </div>
                 <div className="p-2.5 rounded-xl bg-slate-50 space-y-1">
-                  <p className="text-[10px] font-black uppercase text-slate-400">
+                  <p className="text-xs font-black uppercase text-slate-400">
                     Ultime 3 aggiunte
                   </p>
                   <ul data-testid="home-idee-ultime" className="space-y-1">
@@ -12363,7 +12592,7 @@ export default function Home({
           </CardContent>
         </Card>
 
-        {/* CARD 4: VIAGGI PIANIFICATI */}
+        {/* CARD 4: VIAGGI */}
         <Card
           id="home-card-viaggi"
           data-testid="home-card-viaggi"
@@ -12374,14 +12603,14 @@ export default function Home({
               <div className="p-2 rounded-xl bg-teal-50 text-teal-600">
                 <SectionIcon section="viaggi" variant={secIcons.viaggi} size={18} />
               </div>
-              Viaggi pianificati
+              {getSectionName(brand, "viaggi")}
             </CardTitle>
             <Button
               id="home-open-viaggi"
               data-testid="home-open-viaggi"
               type="button"
               variant="outline"
-              onClick={() => onOpenTab("vacanze")}
+              onClick={() => onOpenTab(APP_SECTIONS.viaggi.defaultTab)}
               className="min-h-[44px] px-4 rounded-xl text-xs font-black"
             >
               Apri <ArrowRight size={14} className="ml-1.5" />
@@ -12395,17 +12624,17 @@ export default function Home({
             ) : (
               <>
                 <div className="p-2.5 rounded-xl bg-slate-50 space-y-1">
-                  <p className="text-[10px] font-black uppercase text-slate-400">
+                  <p className="text-xs font-black uppercase text-slate-400">
                     Prossimo viaggio in programma
                   </p>
                   <p data-testid="home-viaggi-prossimo" className="text-sm font-black text-slate-900">
                     {viaggiSummary.nextTrip.nome}
                   </p>
                   <p data-testid="home-viaggi-periodo" className="text-xs font-bold text-teal-700">
-                    Periodo: {viaggiSummary.nextTrip.periodo || viaggiSummary.nextTrip.meseTarget || "da definire"}
+                    Periodo: {viaggiSummary.nextTrip.quando || viaggiSummary.nextTrip.periodo || viaggiSummary.nextTrip.meseProiezione || "da definire"}
                   </p>
                 </div>
-                <p className="text-[11px] text-slate-500 font-semibold px-1">
+                <p className="text-xs text-slate-500 font-semibold px-1">
                   {viaggiSummary.count}{" "}
                   {viaggiSummary.count === 1 ? "viaggio attivo" : "viaggi attivi"} in programma
                 </p>
@@ -12425,14 +12654,14 @@ export default function Home({
               <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
                 <SectionIcon section="palestra" variant={secIcons.palestra} size={18} />
               </div>
-              Palestra
+              {getSectionName(brand, "palestra")}
             </CardTitle>
             <Button
               id="home-open-palestra"
               data-testid="home-open-palestra"
               type="button"
               variant="outline"
-              onClick={() => onOpenTab("palestra")}
+              onClick={() => onOpenTab(APP_SECTIONS.palestra.defaultTab)}
               className="min-h-[44px] px-4 rounded-xl text-xs font-black"
             >
               Apri <ArrowRight size={14} className="ml-1.5" />
@@ -12474,7 +12703,9 @@ export default function Home({
                 <SectionIcon section="impostazioni" variant={secIcons.impostazioni} size={20} />
               </div>
               <div>
-                <p className="text-base font-black text-slate-900">Impostazioni</p>
+                <p className="text-base font-black text-slate-900">
+                  {getSectionName(brand, "impostazioni")}
+                </p>
                 <p className="text-xs text-slate-500 font-medium">
                   Parametri dell'app, conti, backup JSON/CSV e preferenze.
                 </p>
@@ -12485,7 +12716,7 @@ export default function Home({
               data-testid="home-open-impostazioni"
               type="button"
               variant="outline"
-              onClick={() => onOpenTab("settings")}
+              onClick={() => onOpenTab(APP_SECTIONS.impostazioni.defaultTab)}
               className="min-h-[44px] px-5 rounded-xl text-xs font-black shrink-0"
             >
               Apri <ArrowRight size={14} className="ml-1.5" />
@@ -12496,6 +12727,7 @@ export default function Home({
     </div>
   );
 }
+
 
 === src/components/Idee.jsx ===
 import React, { useState, useEffect, useMemo } from "react";
@@ -12556,7 +12788,8 @@ import {
   AlertTriangle,
   FileText,
 } from "lucide-react";
-import { getAuthorName } from "../utils/authUser";
+import { getAuthorName, resolveAuthorDisplay } from "../utils/authUser";
+import { getSectionName } from "../utils/sectionsConfig";
 import LastUpdatedBar from "./LastUpdatedBar";
 import { SectionIcon } from "./BrandIcons";
 import IdeeImporta from "./IdeeImporta";
@@ -13380,7 +13613,7 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
             <SectionIcon section="idee" variant={brand?.sectionIcons?.idee} size={26} color="var(--bc-accent)" />
-            Idee Condivise
+            {getSectionName(brand, "idee")}
           </h2>
           <p className="text-slate-500 text-xs font-medium mt-1">
             Lista aperta condivisa tra Gioele e Instinct. Tocca una scheda per aprirla e leggerla.
@@ -13561,10 +13794,8 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
               setViewMode("attive");
               setFilterStato("all");
             }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${
-              viewMode === "attive"
-                ? "bg-slate-900 text-white shadow-sm"
-                : "text-slate-500 hover:text-slate-900"
+            className={`min-h-[44px] px-3.5 py-1.5 rounded-lg text-xs font-black transition-all ${
+              viewMode === "attive" ? "bc-tab-active shadow-sm" : "bc-tab-inactive"
             }`}
           >
             Attive ({counts.activeCount})
@@ -13576,10 +13807,8 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
               setViewMode("archivio");
               setFilterStato("all");
             }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 ${
-              viewMode === "archivio"
-                ? "bg-slate-900 text-white shadow-sm"
-                : "text-slate-500 hover:text-slate-900"
+            className={`min-h-[44px] px-3.5 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 ${
+              viewMode === "archivio" ? "bc-tab-active shadow-sm" : "bc-tab-inactive"
             }`}
           >
             <Archive size={12} /> Archivio ({counts.archiveCount})
@@ -13697,34 +13926,27 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
 
       {/* LISTA A SCHEDE IN UNA COLONNA */}
       {ideas.length === 0 ? (
-        <Card className="border-none shadow-xl rounded-[2.5rem] bg-white">
-          <CardContent className="p-10 text-center space-y-4">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 text-amber-500 flex items-center justify-center">
-              <Lightbulb size={28} />
-            </div>
-            <div className="space-y-1">
-              <p className="text-base font-black text-slate-900">
-                Nessuna idea ancora salvata
-              </p>
-              <p className="text-xs text-slate-500 max-w-md mx-auto">
-                La lista è aperta: aggiungi la tua prima idea quando vuoi, oppure carica 2 esempi dimostrativi eliminabili con un tocco.
-              </p>
-            </div>
-            <div className="flex flex-wrap justify-center gap-2 pt-2">
+        <Card id="idee-empty-state" className="border border-slate-200 shadow-sm rounded-2xl bg-white">
+          <CardContent className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <p className="text-xs font-bold text-slate-600 flex items-center gap-2">
+              <Lightbulb size={16} className="text-amber-500 shrink-0" />
+              Nessuna idea salvata. Scrivi qui sopra oppure carica 2 esempi.
+            </p>
+            <div className="flex flex-wrap gap-2 shrink-0">
               <Button
                 type="button"
                 onClick={openCreateDialog}
-                className="rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-bold h-10"
+                className="rounded-xl bg-slate-900 text-xs font-bold min-h-[44px]"
               >
-                <Plus size={14} className="mr-1.5" /> Crea prima idea
+                <Plus size={14} className="mr-1" /> Nuova idea
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 onClick={handleLoadDemoIdeas}
-                className="rounded-xl text-xs font-bold h-10"
+                className="rounded-xl text-xs font-bold min-h-[44px]"
               >
-                <Sparkles size={14} className="mr-1.5 text-amber-500" /> Carica 2 esempi dimostrativi
+                <Sparkles size={14} className="mr-1 text-amber-500" /> Carica 2 esempi
               </Button>
             </div>
           </CardContent>
@@ -13755,7 +13977,7 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
           {filteredIdeas.map((idea) => {
             const isExpanded = Boolean(expandedIds[idea.id]);
             const isUnread = !isIdeaReadBy(idea, currentAuthor);
-            const ideaAuthor = idea.autore || idea.creato_da || "Gioele";
+            const ideaAuthor = resolveAuthorDisplay(idea, user);
             const comments = [...(Array.isArray(idea.commenti) ? idea.commenti : [])].sort(
               (a, b) => toMillis(a.createdAt) - toMillis(b.createdAt)
             );
@@ -13982,7 +14204,7 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
                                         : "text-slate-800 font-black"
                                     }
                                   >
-                                    {c.autore || "Gioele"}
+                                    {resolveAuthorDisplay({ autore: c.autore }, user)}
                                   </span>
                                   <span className="text-slate-400">
                                     {formatIdeaDateTime(c.createdAt)}
@@ -14309,7 +14531,7 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
                     : "font-black text-slate-800"
                 }
               >
-                {editingIdea?.autore || currentAuthor}
+                {editingIdea ? resolveAuthorDisplay(editingIdea, user) : currentAuthor}
               </span>
             </div>
 
@@ -14836,7 +15058,7 @@ import {
   CheckCircle2,
   ArrowLeft,
 } from "lucide-react";
-import { getAuthorName } from "../utils/authUser";
+import { getAuthorName, resolveAuthorDisplay } from "../utils/authUser";
 import { toMillis, formatIdeaDateTime } from "../utils/ideeUtils";
 
 export default function IdeeStato({
@@ -14871,7 +15093,7 @@ export default function IdeeStato({
         all.push({
           ideaId: idea.id,
           ideaTitolo: idea.titolo || "(senza titolo)",
-          autore: c.autore || "Gioele",
+          autore: resolveAuthorDisplay({ autore: c.autore }, user),
           testo: c.testo || "",
           createdAt: c.createdAt,
           ms: toMillis(c.createdAt),
@@ -14903,7 +15125,7 @@ export default function IdeeStato({
       ...(latest30Ideas.length === 0
         ? ["- Nessuna idea presente."]
         : latest30Ideas.map((idea, idx) => {
-            const autore = idea.autore || idea.creato_da || "Gioele";
+            const autore = resolveAuthorDisplay(idea, user);
             const dataStr = formatIdeaDateTime(idea.updatedAt || idea.createdAt);
             const periodoPart = idea.periodo ? ` | Periodo: ${idea.periodo}` : "";
             const pinPart = idea.fissata ? "[FISSATA] " : "";
@@ -15172,10 +15394,14 @@ import {
   formatBrandHistoryLine,
 } from "../utils/brandUtils";
 import { BrandLogo, SectionIcon } from "./BrandIcons";
+import Logo, { DEFAULT_LOGO_STROKE_WIDTH } from "./Logo";
 
 export default function ImpostazioniBrand({ user, brand: currentBrand }) {
   const [form, setForm] = useState(() => mergeBrandWithDefaults(currentBrand));
   const [saving, setSaving] = useState(false);
+  const [previewStroke, setPreviewStroke] = useState(DEFAULT_LOGO_STROKE_WIDTH);
+  const [previewPeakGap, setPreviewPeakGap] = useState(0);
+  const [previewBaseInset, setPreviewBaseInset] = useState(0);
   const [confirmation, setConfirmation] = useState("");
 
   useEffect(() => {
@@ -15184,7 +15410,7 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
     }
   }, [currentBrand]);
 
-  const historyLine = useMemo(() => formatBrandHistoryLine(form), [form]);
+  const historyLine = useMemo(() => formatBrandHistoryLine(form, user), [form, user]);
 
   const updateForm = (updater) => {
     setForm((prev) => {
@@ -15203,7 +15429,7 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
       const saved = await saveBrand(db, form, user, "Salvataggio Brand da #/impostazioni");
       setForm(saved);
       applyBrandToDocument(saved);
-      const line = formatBrandHistoryLine(saved);
+      const line = formatBrandHistoryLine(saved, user);
       setConfirmation(`Brand salvato e applicato a tutta l'app. ${line || ""}`);
       toast.success("Brand salvato!");
     } catch (err) {
@@ -15224,7 +15450,7 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
       const saved = await saveBrand(db, def, user, "Ripristino valori iniziali Brand (Basecamp)");
       setForm(saved);
       applyBrandToDocument(saved);
-      const line = formatBrandHistoryLine(saved);
+      const line = formatBrandHistoryLine(saved, user);
       setConfirmation(`Ripristinati i valori iniziali di Basecamp. ${line || ""}`);
       toast.success("Brand ripristinato ai valori iniziali Basecamp!");
     } catch (err) {
@@ -15300,6 +15526,251 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
             {confirmation}
           </div>
         )}
+
+        {/* RIQUADRO ANTEPRIMA NUOVO LOGO BASECAMP (prima dell'applicazione globale) */}
+        <div
+          id="brand-logo-preview-box"
+          data-testid="brand-logo-preview-box"
+          className="p-5 rounded-3xl bg-slate-50 border-2 border-slate-200 space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+            <div>
+              <h3 className="text-sm font-black uppercase tracking-tight text-slate-900">
+                Anteprima logo — Nuovo disegno Basecamp
+              </h3>
+              <p className="text-xs text-slate-500">
+                Confronto su sfondo scuro e chiaro a 16px, 32px, dimensione header (30px) e login (52px) per entrambe le varianti.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setPreviewStroke(DEFAULT_LOGO_STROKE_WIDTH);
+                setPreviewPeakGap(0);
+                setPreviewBaseInset(0);
+              }}
+              className="px-3 py-1.5 rounded-xl text-xs font-bold bc-tab-inactive"
+            >
+              Reset proporzioni
+            </button>
+          </div>
+
+          {/* Controlli parametrici rapidi per rifinire cime, base e spessore */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-2xl bg-white border border-slate-200 text-xs">
+            <label className="space-y-1">
+              <span className="font-bold text-slate-500 block">
+                Distanza cime ({previewPeakGap >= 0 ? `+${previewPeakGap}` : previewPeakGap})
+              </span>
+              <input
+                type="range"
+                min="-2"
+                max="2"
+                step="0.5"
+                value={previewPeakGap}
+                onChange={(e) => setPreviewPeakGap(Number(e.target.value))}
+                className="w-full accent-emerald-400"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-500 block">
+                Accorcia base ({previewBaseInset})
+              </span>
+              <input
+                type="range"
+                min="0"
+                max="5"
+                step="0.5"
+                value={previewBaseInset}
+                onChange={(e) => setPreviewBaseInset(Number(e.target.value))}
+                className="w-full accent-emerald-400"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-bold text-slate-500 block">
+                Spessore linea ({previewStroke}px)
+              </span>
+              <input
+                type="range"
+                min="1.8"
+                max="3.4"
+                step="0.2"
+                value={previewStroke}
+                onChange={(e) => setPreviewStroke(Number(e.target.value))}
+                className="w-full accent-emerald-400"
+              />
+            </label>
+          </div>
+
+          {/* Griglia 2 varianti × 2 sfondi (scuro e chiaro) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {[
+              { id: "peak", title: "Variante 1 (iniziale): Solo picco (senza quadrato)" },
+              { id: "square", title: "Variante 2: Picco nel quadrato arrotondato" },
+            ].map((v) => (
+              <div
+                key={v.id}
+                data-testid={`logo-preview-variant-${v.id}`}
+                className="p-4 rounded-2xl bg-white border border-slate-200 space-y-3"
+              >
+                <p className="text-xs font-black uppercase text-slate-800">{v.title}</p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* SFONDO SCURO */}
+                  <div
+                    style={{ backgroundColor: form.bgColor || "#0e1116", color: form.textColor || "#eef4f8" }}
+                    className="p-3.5 rounded-2xl border border-slate-700 space-y-3"
+                  >
+                    <p className="text-xs font-bold opacity-70">Sfondo scuro ({form.bgColor || "#0e1116"})</p>
+
+                    <div className="flex items-center gap-4">
+                      <div className="flex flex-col items-center gap-1">
+                        <Logo
+                          variant={v.id}
+                          size={16}
+                          color={form.accentColor}
+                          bgColor={form.bgColor}
+                          strokeWidth={previewStroke}
+                          peakGap={previewPeakGap}
+                          baseInset={previewBaseInset}
+                          alt="Basecamp"
+                        />
+                        <span className="text-xs opacity-75">16px</span>
+                      </div>
+
+                      <div className="flex flex-col items-center gap-1">
+                        <Logo
+                          variant={v.id}
+                          size={32}
+                          color={form.accentColor}
+                          bgColor={form.bgColor}
+                          strokeWidth={previewStroke}
+                          peakGap={previewPeakGap}
+                          baseInset={previewBaseInset}
+                          alt="Basecamp"
+                        />
+                        <span className="text-xs opacity-75">32px</span>
+                      </div>
+                    </div>
+
+                    {/* Dimensione Header (30px accanto al nome) */}
+                    <div className="pt-2 border-t border-white/10">
+                      <span className="text-xs opacity-70 block mb-1">Header (30px)</span>
+                      <div className="flex items-center gap-2">
+                        <Logo
+                          variant={v.id}
+                          size={30}
+                          color={form.accentColor}
+                          bgColor={form.bgColor}
+                          strokeWidth={previewStroke}
+                          peakGap={previewPeakGap}
+                          baseInset={previewBaseInset}
+                          alt="Basecamp"
+                        />
+                        <span className="text-base font-black tracking-tight" style={{ color: form.textColor || "#eef4f8" }}>
+                          {form.appName || "Basecamp"}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Dimensione Login (52px) */}
+                    <div className="pt-2 border-t border-white/10 flex flex-col items-center text-center">
+                      <span className="text-xs opacity-70 mb-1.5">Login (52px)</span>
+                      <Logo
+                        variant={v.id}
+                        size={52}
+                        color={form.accentColor}
+                        bgColor={form.bgColor}
+                        strokeWidth={previewStroke}
+                        peakGap={previewPeakGap}
+                        baseInset={previewBaseInset}
+                        alt="Basecamp"
+                      />
+                      <span className="text-sm font-black mt-1" style={{ color: form.textColor || "#eef4f8" }}>
+                        {form.appName || "Basecamp"}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* SFONDO CHIARO */}
+                  <div
+                    style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
+                    className="p-3.5 rounded-2xl border border-slate-300 space-y-3"
+                  >
+                    <p className="text-xs font-bold text-slate-500">Sfondo chiaro (#ffffff)</p>
+
+                    <div className="flex items-center gap-4">
+                      <div className="flex flex-col items-center gap-1">
+                        <Logo
+                          variant={v.id}
+                          size={16}
+                          color={form.accentColor}
+                          bgColor={form.bgColor}
+                          strokeWidth={previewStroke}
+                          peakGap={previewPeakGap}
+                          baseInset={previewBaseInset}
+                          alt="Basecamp"
+                        />
+                        <span className="text-xs text-slate-500">16px</span>
+                      </div>
+
+                      <div className="flex flex-col items-center gap-1">
+                        <Logo
+                          variant={v.id}
+                          size={32}
+                          color={form.accentColor}
+                          bgColor={form.bgColor}
+                          strokeWidth={previewStroke}
+                          peakGap={previewPeakGap}
+                          baseInset={previewBaseInset}
+                          alt="Basecamp"
+                        />
+                        <span className="text-xs text-slate-500">32px</span>
+                      </div>
+                    </div>
+
+                    {/* Dimensione Header (30px accanto al nome) */}
+                    <div className="pt-2 border-t border-slate-200">
+                      <span className="text-xs text-slate-500 block mb-1">Header (30px)</span>
+                      <div className="flex items-center gap-2">
+                        <Logo
+                          variant={v.id}
+                          size={30}
+                          color={form.accentColor}
+                          bgColor={form.bgColor}
+                          strokeWidth={previewStroke}
+                          peakGap={previewPeakGap}
+                          baseInset={previewBaseInset}
+                          alt="Basecamp"
+                        />
+                        <span className="text-base font-black tracking-tight text-slate-900">
+                          {form.appName || "Basecamp"}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Dimensione Login (52px) */}
+                    <div className="pt-2 border-t border-slate-200 flex flex-col items-center text-center">
+                      <span className="text-xs text-slate-500 mb-1.5">Login (52px)</span>
+                      <Logo
+                        variant={v.id}
+                        size={52}
+                        color={form.accentColor}
+                        bgColor={form.bgColor}
+                        strokeWidth={previewStroke}
+                        peakGap={previewPeakGap}
+                        baseInset={previewBaseInset}
+                        alt="Basecamp"
+                      />
+                      <span className="text-sm font-black mt-1 text-slate-900">
+                        {form.appName || "Basecamp"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
 
         {/* NOME APP + ANTEPRIMA */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
@@ -15399,20 +15870,43 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
           </div>
         </div>
 
-        {/* ICONE DELLE 6 SEZIONI */}
+        {/* NOMI E ICONE DELLE 6 SEZIONI (unica fonte per Home, barre e titoli) */}
         <div className="space-y-3">
-          <Label className="text-[10px] font-black uppercase text-slate-400">
-            Icone delle sezioni (Home e header di sezione)
+          <Label className="text-xs font-black uppercase text-slate-400">
+            Nomi e icone delle sezioni (Home, barre di navigazione e titoli)
           </Label>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {Object.entries(SECTION_ICON_VARIANTS).map(([secKey, meta]) => {
               const currentVar = form.sectionIcons?.[secKey] || meta.variants[0].id;
+              const currentName = form.sectionNames?.[secKey] ?? meta.label;
               return (
                 <div
                   key={secKey}
-                  className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2"
+                  className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5"
                 >
-                  <p className="text-xs font-black uppercase text-slate-800">{meta.label}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <Label
+                      htmlFor={`brand-sec-name-${secKey}`}
+                      className="text-xs font-black uppercase text-slate-500 shrink-0"
+                    >
+                      Nome sezione
+                    </Label>
+                    <Input
+                      id={`brand-sec-name-${secKey}`}
+                      data-testid={`brand-sec-name-${secKey}`}
+                      value={currentName}
+                      onChange={(e) =>
+                        updateForm((prev) => ({
+                          ...prev,
+                          sectionNames: {
+                            ...(prev.sectionNames || {}),
+                            [secKey]: e.target.value,
+                          },
+                        }))
+                      }
+                      className="h-9 max-w-[190px] bg-white border-slate-200 rounded-xl text-xs font-black"
+                    />
+                  </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {meta.variants.map((v) => {
                       const active = currentVar === v.id;
@@ -15536,7 +16030,7 @@ export default function ImpostazioniParametri({ user }) {
     [params]
   );
 
-  const historyLine = useMemo(() => formatHistoryLine(params), [params]);
+  const historyLine = useMemo(() => formatHistoryLine(params, user), [params, user]);
 
   const handleSave = async () => {
     if (!user || !params) return;
@@ -15545,7 +16039,7 @@ export default function ImpostazioniParametri({ user }) {
     try {
       const saved = await saveAppParamsAndSync(db, params, user, "Salvataggio da #/impostazioni");
       setParams(saved);
-      const line = formatHistoryLine(saved);
+      const line = formatHistoryLine(saved, user);
       setSaveConfirmation(`Parametri salvati e sincronizzati in tutta l'app. ${line || ""}`);
       toast.success("Tutti i parametri salvati e sincronizzati!");
     } catch (err) {
@@ -16910,18 +17404,22 @@ function ParamRow({
 }
 
 
+
+
 === src/components/LastUpdatedBar.jsx ===
 import React from "react";
 import { Clock } from "lucide-react";
+import { getAuth } from "firebase/auth";
 import { getLastModification } from "../utils/authUser";
 
 export default function LastUpdatedBar({ items }) {
-  const last = getLastModification(items);
+  const user = getAuth().currentUser;
+  const last = getLastModification(items, user);
 
   if (!last) {
     return (
-      <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
-        <Clock size={12} />
+      <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400">
+        <Clock size={13} />
         <span>Nessuna modifica registrata</span>
       </div>
     );
@@ -16938,20 +17436,129 @@ export default function LastUpdatedBar({ items }) {
   });
 
   return (
-    <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
-      <Clock size={12} />
+    <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400">
+      <Clock size={13} />
       <span>
         Aggiornato il <strong className="text-slate-600">{formattedDate}</strong> alle{" "}
         <strong className="text-slate-600">{formattedTime}</strong> da{" "}
-        <strong className={last.author === "Instinct" ? "text-blue-600" : "text-slate-700"}>
-          {last.author}
-        </strong>
+        <strong className="text-slate-700">{last.author}</strong>
       </span>
     </div>
   );
 }
 
+
+=== src/components/Logo.jsx ===
+import React from "react";
+
+export const DEFAULT_LOGO_STROKE_WIDTH = 2.6;
+
+/**
+ * Calcola le coordinate SVG (viewBox 0 0 32 32) del logo Basecamp:
+ * - Due cime affiancate (una principale più alta a sinistra, una secondaria più bassa a destra)
+ * - Linea di base sotto che suggerisce il terreno del campo base
+ * - Spessore unico (`strokeWidth`) e estremità arrotondate
+ */
+export function getLogoGeometry({
+  strokeWidth = DEFAULT_LOGO_STROKE_WIDTH,
+  peakGap = 0,
+  baseInset = 0,
+} = {}) {
+  const sw = Number(strokeWidth) || DEFAULT_LOGO_STROKE_WIDTH;
+  const gap = Number(peakGap) || 0;
+  const inset = Number(baseInset) || 0;
+
+  // Cima principale (alta, a sinistra)
+  const mainLeftX = Math.max(2.5, 4.5 - gap * 0.4);
+  const mainApexX = Math.max(8, 13.0 - gap * 0.5);
+  const mainApexY = 8.0;
+  const mainRightX = Math.min(24, 20.5 - gap * 0.2);
+  const footY = 21.2;
+
+  // Cima secondaria (più bassa, affiancata a destra)
+  const secStartX = Math.max(14, 17.4 + gap * 0.2);
+  const secStartY = 16.4;
+  const secApexX = Math.min(26, 22.4 + gap * 0.5);
+  const secApexY = 12.2;
+  const secRightX = Math.min(29.5, 27.5 + gap * 0.4);
+
+  // Linea di base del campo base
+  const baseLeftX = Math.max(2.5, Math.min(12, 3.5 + inset));
+  const baseRightX = Math.min(29.5, Math.max(20, 28.5 - inset));
+  const baseY = 25.2;
+
+  return {
+    strokeWidth: sw,
+    mainPeakPath: `M ${mainLeftX} ${footY} L ${mainApexX} ${mainApexY} L ${mainRightX} ${footY}`,
+    secondaryPeakPath: `M ${secStartX} ${secStartY} L ${secApexX} ${secApexY} L ${secRightX} ${footY}`,
+    baseLinePath: `M ${baseLeftX} ${baseY} H ${baseRightX}`,
+  };
+}
+
+/**
+ * Unico componente Logo per tutto l'hub Basecamp.
+ * Varianti:
+ * - "peak" (valore iniziale): solo il picco (due cime + linea di base), senza quadrato di contorno
+ * - "square": stesso disegno dentro il quadrato con angoli arrotondati
+ */
+export default function Logo({
+  variant = "peak",
+  size = 28,
+  color = "var(--bc-accent, #2ee6a6)",
+  bgColor = "var(--bc-surface-2, #161b22)",
+  strokeWidth = DEFAULT_LOGO_STROKE_WIDTH,
+  peakGap = 0,
+  baseInset = 0,
+  alt = "Basecamp",
+  className = "",
+  ...rest
+}) {
+  const isSquared = variant === "square" || variant === "mountain_square";
+  const geom = getLogoGeometry({ strokeWidth, peakGap, baseInset });
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 32 32"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label={alt}
+      className={className}
+      {...rest}
+    >
+      <title>{alt}</title>
+      {isSquared && (
+        <rect
+          x="1.5"
+          y="1.5"
+          width="29"
+          height="29"
+          rx="7.5"
+          fill={bgColor}
+          stroke={color}
+          strokeWidth="2"
+        />
+      )}
+      <g
+        transform={isSquared ? "translate(3.2, 3.2) scale(0.8)" : undefined}
+        stroke={color}
+        strokeWidth={geom.strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d={geom.mainPeakPath} />
+        <path d={geom.secondaryPeakPath} />
+        <path d={geom.baseLinePath} />
+      </g>
+    </svg>
+  );
+}
+
+
 === src/components/Obiettivi.jsx ===
+import { formatCurrency } from "../utils/financeUtils";
 import React, { useState, useEffect } from 'react';
 import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from '../firebase/config';
@@ -17187,7 +17794,8 @@ import {
   Settings2,
   X,
 } from "lucide-react";
-import { getAuthorName } from "../utils/authUser";
+import { getAuthorName, resolveAuthorDisplay } from "../utils/authUser";
+import { getSectionName } from "../utils/sectionsConfig";
 import LastUpdatedBar from "./LastUpdatedBar";
 import { SectionIcon } from "./BrandIcons";
 import PalestraAnalisi from "./PalestraAnalisi";
@@ -17542,7 +18150,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
             <SectionIcon section="palestra" variant={brand?.sectionIcons?.palestra} size={26} color="var(--bc-accent)" />
-            Palestra
+            {getSectionName(brand, "palestra")}
           </h2>
           <p className="text-slate-500 text-xs font-medium mt-1">
             Scheda modificabile, registro allenamenti serie per serie e analisi progressione.
@@ -17922,9 +18530,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
                   type="button"
                   onClick={() => setSelectedTipoId(t.id)}
                   className={`min-h-[44px] px-4 py-2 rounded-2xl text-xs font-black transition-all ${
-                    active
-                      ? "bg-slate-900 text-white shadow-md"
-                      : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+                    active ? "bc-tab-active shadow-md" : "bc-tab-inactive"
                   }`}
                 >
                   {t.nome}
@@ -17933,8 +18539,30 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
             })}
           </div>
 
+          {/* STATO VUOTO UNICO E COMPATTO SE NON CI SONO ANCORA ALLENAMENTI */}
+          {sortedWorkouts.length === 0 && !isLogOpen && (
+            <Card
+              id="palestra-empty-state"
+              data-testid="palestra-empty-state"
+              className="border border-slate-200 shadow-sm rounded-2xl bg-white"
+            >
+              <CardContent className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <p className="text-xs font-bold text-slate-600">
+                  Nessun allenamento ancora salvato. Inizia registrando il primo allenamento.
+                </p>
+                <Button
+                  type="button"
+                  onClick={() => openNewWorkoutForm(selectedTipo?.id)}
+                  className="rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-black min-h-[44px] px-4 shrink-0"
+                >
+                  <Plus size={14} className="mr-1.5" /> Registra allenamento
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+
           {/* BLOCCO "ULTIMO GIORNO X" A COLPO D'OCCHIO */}
-          {selectedTipo && (
+          {selectedTipo && sortedWorkouts.length > 0 && (
             <Card
               id="palestra-ultimo-allenamento"
               data-testid="palestra-ultimo-allenamento"
@@ -17947,30 +18575,40 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
                   </CardTitle>
                   <p className="text-xs text-slate-500">
                     {latestForSelectedTipo
-                      ? `Data: ${formatIsoDateIt(latestForSelectedTipo.data)} • Registrato da ${latestForSelectedTipo.creato_da || "Gioele"}`
-                      : "Nessun allenamento ancora registrato per questo tipo."}
+                      ? `Data: ${formatIsoDateIt(latestForSelectedTipo.data)} • Registrato da ${resolveAuthorDisplay(latestForSelectedTipo, user)}`
+                      : `Nessun allenamento salvato per ${selectedTipo.nome}.`}
                   </p>
                 </div>
                 {latestForSelectedTipo && (
-                  <Badge className="bg-emerald-100 text-emerald-800 border-none text-[10px] font-black">
+                  <Badge className="bg-emerald-100 text-emerald-800 border-none text-xs font-black">
                     {formatIsoDateIt(latestForSelectedTipo.data)}
                   </Badge>
                 )}
               </CardHeader>
               <CardContent className="p-0">
                 {!latestForSelectedTipo ? (
-                  <div className="p-6 text-center text-xs font-bold text-slate-400">
-                    Premi "Registra allenamento" per salvare il primo {selectedTipo.nome}.
+                  <div className="px-5 py-3.5 flex items-center justify-between gap-3 text-xs">
+                    <span className="text-slate-500 font-semibold">
+                      Registra il primo {selectedTipo.nome}.
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => openNewWorkoutForm(selectedTipo.id)}
+                      className="rounded-xl bg-blue-600 text-xs font-black min-h-[44px]"
+                    >
+                      <Plus size={14} className="mr-1" /> Registra
+                    </Button>
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <Table>
                       <TableHeader className="bg-slate-50">
                         <TableRow>
-                          <TableHead className="pl-5 text-[10px] font-black uppercase text-slate-400">
+                          <TableHead className="pl-5 text-xs font-black uppercase text-slate-400">
                             Esercizio
                           </TableHead>
-                          <TableHead className="pr-5 text-[10px] font-black uppercase text-slate-400">
+                          <TableHead className="pr-5 text-xs font-black uppercase text-slate-400">
                             Serie (ripetizioni × carico)
                           </TableHead>
                         </TableRow>
@@ -18282,6 +18920,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
           )}
 
           {/* STORICO ALLENAMENTI SALVATI */}
+          {sortedWorkouts.length > 0 && (
           <Card className="border-none shadow-xl rounded-[2.5rem] bg-white overflow-hidden">
             <CardHeader className="pb-2">
               <CardTitle className="text-base font-black text-slate-900">
@@ -18289,11 +18928,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2.5">
-              {sortedWorkouts.length === 0 ? (
-                <p className="text-center text-slate-400 font-bold text-xs py-6">
-                  Nessun allenamento ancora salvato.
-                </p>
-              ) : (
+              {false ? null : (
                 sortedWorkouts.map((w) => {
                   const doneList = (w.esercizi || []).filter((e) => e.fatto);
                   return (
@@ -18310,7 +18945,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
                             {formatIsoDateIt(w.data)}
                           </Badge>
                           <span className="text-[11px] font-bold text-slate-500">
-                            {doneList.length} esercizi fatti • da {w.creato_da || "Gioele"}
+                            {doneList.length} esercizi fatti • da {resolveAuthorDisplay(w, user)}
                           </span>
                         </div>
                         {w.notaGenerale && (
@@ -18344,6 +18979,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
               )}
             </CardContent>
           </Card>
+          )}
         </div>
       )}
     </div>
@@ -18352,6 +18988,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
 
 
 === src/components/PalestraAnalisi.jsx ===
+import { formatCurrency } from "../utils/financeUtils";
 import React, { useState, useMemo, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -18527,8 +19164,8 @@ export default function PalestraAnalisi({ workouts = [], onBack }) {
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={rows}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                      <XAxis dataKey="dataLabel" tick={{ fontSize: 10, fontWeight: 700 }} />
-                      <YAxis tick={{ fontSize: 10, fontWeight: 700 }} width={36} />
+                      <XAxis dataKey="dataLabel" tick={{ fontSize: 12, fontWeight: 700 }} />
+                      <YAxis tick={{ fontSize: 12, fontWeight: 700 }} width={36} />
                       <Tooltip />
                       <Line
                         type="monotone"
@@ -18602,6 +19239,8 @@ export default function PalestraAnalisi({ workouts = [], onBack }) {
 }
 
 
+
+
 === src/components/Parita.jsx ===
 import React, { useState, useEffect, useMemo } from "react";
 import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
@@ -18638,7 +19277,7 @@ import {
   History,
 } from "lucide-react";
 import { getAuthorName } from "../utils/authUser";
-import {
+import { formatCurrency,
   getMonthlyBudget,
   getTransactionDate,
   getTransactionTipo,
@@ -19208,8 +19847,8 @@ import {
   Calendar,
   TrendingUp,
 } from "lucide-react";
-import { getAuthorName } from '../utils/authUser';
-import { getTransactionTipo } from '../utils/financeUtils';
+import { getAuthorName, resolveAuthorDisplay } from '../utils/authUser';
+import { formatCurrency, getTransactionTipo } from '../utils/financeUtils';
 import { STEP4_SCHEMA_VERSION } from '../utils/migrationStep4';
 import LastUpdatedBar from './LastUpdatedBar';
 
@@ -19707,7 +20346,7 @@ export default function Patrimonio({ transactions = [] }) {
                     <p className="text-[10px] font-bold text-slate-500 mt-0.5 flex items-center gap-1.5">
                       <Calendar size={10} />
                       {snap.date ? new Date(snap.date).toLocaleDateString('it-IT') : '—'}
-                      {snap.creato_da ? ` • da ${snap.creato_da}` : ''}
+                      {(snap.autore_nome || snap.creato_da) ? ` • da ${resolveAuthorDisplay(snap, user)}` : ''}
                     </p>
                     {snap.nota && (
                       <p className="text-[10px] text-slate-400 italic mt-0.5">{snap.nota}</p>
@@ -19844,7 +20483,7 @@ export default function Patrimonio({ transactions = [] }) {
                     <p className="text-[10px] font-semibold text-slate-400 mt-2 flex items-center gap-1">
                       <Calendar size={10} />
                       Istantanea del {new Date(m.latestSnap.date).toLocaleDateString('it-IT')}
-                      {m.latestSnap.creato_da ? ` • da ${m.latestSnap.creato_da}` : ''}
+                      {(m.latestSnap.autore_nome || m.latestSnap.creato_da) ? ` • da ${resolveAuthorDisplay(m.latestSnap, user)}` : ''}
                     </p>
                   )}
                 </div>
@@ -20244,7 +20883,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from '../firebase/config';
 import { doc, getDoc, setDoc, Timestamp } from 'firebase/firestore';
-import { getAuth } from 'firebase/auth';
+import { getAuth, updateProfile } from 'firebase/auth';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -20253,11 +20892,12 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import {
-  Save, Heart, Target, Star, Trash2, ChevronDown, ChevronRight,
+  Save, Heart, Target, Star, Trash2, ChevronDown, ChevronRight, UserCheck,
   Award, Sparkles, Wallet, Plus, Database, CheckCircle2, RefreshCw,
   Download, Upload, AlertTriangle
 } from "lucide-react";
 import { getAuthorName } from '../utils/authUser';
+import { getSectionName } from '../utils/sectionsConfig';
 import { DEFAULT_ACCOUNTS } from '../utils/financeUtils';
 import { needsStep4Migration, runStep4MigrationAndVerify } from '../utils/migrationStep4';
 import {
@@ -20280,7 +20920,7 @@ const AVAILABLE_CATEGORIES = [
   { id: 'altro', label: 'Altro' },
 ];
 
-export default function Settings({ userId, user, onOpenTab, transactions = [], brand = null }) {
+export default function Settings({ userId, user, onOpenTab, onProfileUpdated, transactions = [], brand = null }) {
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isExtraOpen, setIsExtraOpen] = useState(false);
@@ -20295,6 +20935,39 @@ export default function Settings({ userId, user, onOpenTab, transactions = [], b
   const fileInputRef = useRef(null);
 
   const activeUser = user || getAuth().currentUser;
+  const [displayNameInput, setDisplayNameInput] = useState(() => getAuthorName(activeUser));
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileConfirm, setProfileConfirm] = useState('');
+
+  useEffect(() => {
+    setDisplayNameInput(getAuthorName(activeUser));
+  }, [activeUser]);
+
+  const handleSaveDisplayName = async (e) => {
+    e.preventDefault();
+    const current = getAuth().currentUser || activeUser;
+    if (!current) return;
+    const cleanName = displayNameInput.trim();
+    setSavingProfile(true);
+    setProfileConfirm('');
+    try {
+      await updateProfile(current, { displayName: cleanName });
+      if (typeof current.reload === 'function') {
+        await current.reload();
+      }
+      const resolved = getAuthorName(getAuth().currentUser || current);
+      setDisplayNameInput(resolved);
+      if (onProfileUpdated) onProfileUpdated();
+      const msg = `Nome visualizzato aggiornato a "${resolved}".`;
+      setProfileConfirm(msg);
+      toast.success(msg);
+    } catch (err) {
+      console.error('Errore aggiornamento nome visualizzato:', err);
+      toast.error('Errore nel salvataggio del nome visualizzato.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   useEffect(() => {
     if (!userId) return;
@@ -20463,14 +21136,81 @@ export default function Settings({ userId, user, onOpenTab, transactions = [], b
     <div className="space-y-6 animate-in fade-in duration-500 pb-20">
       <header className="flex justify-between items-end">
         <div>
-          <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2"><SectionIcon section="impostazioni" variant={brand?.sectionIcons?.impostazioni} size={24} color="var(--bc-accent)" /> Impostazioni</h2>
-          <p className="text-slate-500 text-sm font-medium">Configura il motore della tua Dashboard</p>
+          <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2"><SectionIcon section="impostazioni" variant={brand?.sectionIcons?.impostazioni} size={24} color="var(--bc-accent)" /> {getSectionName(brand, "impostazioni")}</h2>
+          <p className="text-slate-500 text-xs font-medium">Account: <strong className="text-slate-900">{getAuthorName(activeUser)}</strong></p>
           <LastUpdatedBar items={settings} />
         </div>
         <Button onClick={saveSettings} className="rounded-2xl bg-slate-900 px-6 font-bold h-12">
           <Save className="mr-2" size={18} /> Salva
         </Button>
       </header>
+
+      {/* PROFILO UTENTE: NOME VISUALIZZATO */}
+      <Card
+        id="settings-profile-card"
+        data-testid="settings-profile-card"
+        className="border border-slate-200 shadow-xl rounded-[2.5rem] bg-white"
+      >
+        <CardHeader className="pb-2">
+          <CardTitle className="text-lg font-black text-slate-900 flex items-center gap-2">
+            <UserCheck size={20} style={{ color: "var(--bc-accent)" }} />
+            Profilo & Nome visualizzato
+          </CardTitle>
+          <p className="text-xs text-slate-500">
+            Questo nome compare ovunque nell'app ("da ...", nella sidebar e nei riepiloghi). Se lasciato vuoto, viene usata la parte prima della @ dell'email con l'iniziale maiuscola.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <form onSubmit={handleSaveDisplayName} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div className="sm:col-span-5 space-y-1">
+              <Label htmlFor="settings-display-name" className="text-xs font-black uppercase text-slate-400">
+                Nome visualizzato
+              </Label>
+              <Input
+                id="settings-display-name"
+                data-testid="settings-display-name"
+                name="displayName"
+                value={displayNameInput}
+                onChange={(e) => setDisplayNameInput(e.target.value)}
+                placeholder="Es. Gioele"
+                className="h-11 rounded-xl font-black text-sm"
+              />
+            </div>
+            <div className="sm:col-span-4 space-y-1">
+              <Label className="text-xs font-black uppercase text-slate-400">
+                Email account
+              </Label>
+              <Input
+                readOnly
+                value={activeUser?.email || ""}
+                className="h-11 rounded-xl text-xs font-semibold opacity-75"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <Button
+                id="btn-save-display-name"
+                data-testid="btn-save-display-name"
+                type="submit"
+                disabled={savingProfile}
+                className="w-full h-11 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-black"
+              >
+                <Save size={14} className="mr-1.5" />
+                {savingProfile ? "Salvataggio..." : "Salva nome"}
+              </Button>
+            </div>
+          </form>
+          {profileConfirm && (
+            <p
+              id="profile-save-confirmation"
+              data-testid="profile-save-confirmation"
+              role="status"
+              className="text-xs font-black text-emerald-600 flex items-center gap-1.5"
+            >
+              <CheckCircle2 size={14} /> {profileConfirm}
+            </p>
+          )}
+        </CardContent>
+      </Card>
 
       <ImpostazioniBrand user={activeUser} brand={brand} />
 
@@ -20872,6 +21612,8 @@ function SogliaInput({ label, desc, val, unit, onChange }) {
 
 
 === src/components/Stato.jsx ===
+import { getSectionName } from "../utils/sectionsConfig";
+import { resolveAuthorDisplay } from "../utils/authUser";
 import React, { useState, useEffect, useMemo } from "react";
 import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
@@ -20881,7 +21623,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { FileText, Copy, Check } from "lucide-react";
-import {
+import { formatCurrency,
   getMonthlyBudget,
   getTransactionDate,
   getTransactionTipo,
@@ -21158,7 +21900,7 @@ export default function Stato({ transactions = [], settings = null, appParams: p
       `4. ULTIMO CHECK-IN DEL VENERDI`,
       ...(latestCheckin
         ? [
-            `- Data: ${latestCheckin.data || latestCheckin.id} (da ${latestCheckin.creato_da || "Gioele"})`,
+            `- Data: ${latestCheckin.data || latestCheckin.id} (da ${resolveAuthorDisplay(latestCheckin, user)})`,
             `- Movimenti caricati: ${latestCheckin.movimentiNumero ?? 0} (${formatEuro(latestCheckin.movimentiTotale ?? 0)})`,
             `- Spese settimana: ${latestCheckin.speseSettimana || "—"}`,
             `- Novita piani: ${latestCheckin.novitaPiani || "—"}`,
@@ -21299,7 +22041,7 @@ import {
 import { toast } from "sonner";
 import AddTransaction from "./AddTransaction";
 import LastUpdatedBar from "./LastUpdatedBar";
-import {
+import { formatCurrency,
   getAccountsList,
   getTransactionTipo,
   getContaNelBudget,
@@ -21975,7 +22717,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Utensils, Home, Car, ShoppingBag, Heart, Wallet, ArrowDownRight, ArrowUpRight, ArrowLeftRight } from "lucide-react";
-import {
+import { formatCurrency,
   getTransactionTipo,
   getContaNelBudget,
   getLinkedRefundsMap,
@@ -22080,6 +22822,8 @@ export default function TransactionList({ transactions, allTransactions }) {
   );
 }
 
+
+
 === src/components/Trofei.jsx ===
 import React, { useMemo } from 'react';
 import { Card, CardContent } from "@/components/ui/card";
@@ -22089,7 +22833,7 @@ import {
   Zap, Ghost, Coffee, Sparkles, Crown, Gem, Award, Skull, Dices, Moon, ShoppingBag
 } from "lucide-react";
 import LastUpdatedBar from './LastUpdatedBar';
-import { getMonthlyBudget, isInternalTransfer, getTransactionDate } from '../utils/financeUtils';
+import { formatCurrency, getMonthlyBudget, isInternalTransfer, getTransactionDate } from '../utils/financeUtils';
 
 export default function Trofei({ transactions, settings }) {
   const budget = getMonthlyBudget(settings);
@@ -22213,6 +22957,8 @@ export default function Trofei({ transactions, settings }) {
   );
 }
 
+
+
 === src/components/Vacanze.jsx ===
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
@@ -22269,8 +23015,10 @@ import {
   ExternalLink,
   Loader2,
 } from "lucide-react";
-import { getAuthorName } from '../utils/authUser';
+import { getAuthorName, resolveAuthorDisplay } from '../utils/authUser';
+import { getSectionName } from '../utils/sectionsConfig';
 import {
+  formatCurrency,
   getTransactionTipo,
   getLinkedRefundsMap,
   getNetExpenseAmount,
@@ -22394,10 +23142,7 @@ const EMPTY_PLANNED_FORM = {
 };
 
 function formatEuro(val) {
-  return `€ ${Number(val || 0).toLocaleString('it-IT', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+  return formatCurrency(val);
 }
 
 function formatUploadDate(iso) {
@@ -22645,7 +23390,7 @@ function TripAttachmentsSection({
                         att.uploadedBy === 'Instinct' ? 'text-blue-600' : 'text-slate-600'
                       }
                     >
-                      {att.uploadedBy || 'Gioele'}
+                      {resolveAuthorDisplay({ autore_nome: att.uploadedBy }, user)}
                     </strong>
                   </p>
                 </div>
@@ -23047,7 +23792,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
       {/* HEADER */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h2 className="text-2xl font-black tracking-tight text-slate-900 flex items-center gap-2"><SectionIcon section="viaggi" variant={brand?.sectionIcons?.viaggi} size={24} color="var(--bc-accent)" /> Vacanze</h2>
+          <h2 className="text-2xl font-black tracking-tight text-slate-900 flex items-center gap-2"><SectionIcon section="viaggi" variant={brand?.sectionIcons?.viaggi} size={24} color="var(--bc-accent)" /> {getSectionName(brand, "viaggi")}</h2>
           <p className="text-slate-500 text-[10px] font-bold uppercase tracking-widest mt-1">
             Viaggi pianificati, documenti allegati, spese reali e consuntivo
           </p>
@@ -23083,10 +23828,8 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
         <button
           type="button"
           onClick={() => setActiveSubTab('pianificati')}
-          className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all ${
-            activeSubTab === 'pianificati'
-              ? 'bg-slate-900 text-white shadow-sm'
-              : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'
+          className={`flex-1 min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all ${
+            activeSubTab === 'pianificati' ? 'bc-tab-active shadow-sm' : 'bc-tab-inactive'
           }`}
         >
           <Compass size={15} />
@@ -23095,10 +23838,8 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
         <button
           type="button"
           onClick={() => setActiveSubTab('fatte')}
-          className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all ${
-            activeSubTab === 'fatte'
-              ? 'bg-slate-900 text-white shadow-sm'
-              : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'
+          className={`flex-1 min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all ${
+            activeSubTab === 'fatte' ? 'bc-tab-active shadow-sm' : 'bc-tab-inactive'
           }`}
         >
           <Palmtree size={15} />
@@ -23813,6 +24554,13 @@ export const storage = getStorage(app);
   --bc-accent-fg: #071a14;
   --bc-accent-soft: rgba(46, 230, 166, 0.16);
   --bc-accent-border: rgba(46, 230, 166, 0.42);
+  --bc-font-min: 0.75rem; /* 12px dimensione minima globale */
+
+  /* Spazio inferiore mobile: altezza barra in basso + pulsante Aggiungi + margine */
+  --bc-mobile-nav-h: 64px;
+  --bc-fab-h: 48px;
+  --bc-fab-gap: 12px;
+  --bc-mobile-bottom-clearance: calc(var(--bc-mobile-nav-h) + var(--bc-fab-h) + var(--bc-fab-gap) + 24px);
 
   /* shadcn tokens sincronizzati sul tema Basecamp */
   --background: 218 22% 7%;
@@ -23843,6 +24591,122 @@ body,
   background-color: var(--bc-bg) !important;
   color: var(--bc-text) !important;
   min-height: 100vh;
+}
+
+/* ============================================================================
+   SPAZIO VUOTO IN FONDO AI CONTENUTI SU MOBILE & POSIZIONE FAB (variabile unica)
+   ============================================================================ */
+@media (max-width: 767px) {
+  .bc-mobile-main-clearance {
+    padding-bottom: var(--bc-mobile-bottom-clearance) !important;
+  }
+
+  .bc-mobile-fab {
+    bottom: calc(var(--bc-mobile-nav-h) + var(--bc-fab-gap)) !important;
+    height: var(--bc-fab-h) !important;
+  }
+}
+
+/* ============================================================================
+   DIMENSIONE MINIMA TESTO (12px) IN TUTTA L'APP (var(--bc-font-min))
+   ============================================================================ */
+.basecamp-theme .text-\[8px\],
+.basecamp-theme .text-\[9px\],
+.basecamp-theme .text-\[10px\],
+.basecamp-theme .text-\[11px\],
+.basecamp-theme .text-xs,
+[role="dialog"] .text-\[8px\],
+[role="dialog"] .text-\[9px\],
+[role="dialog"] .text-\[10px\],
+[role="dialog"] .text-\[11px\],
+[role="dialog"] .text-xs {
+  font-size: var(--bc-font-min) !important;
+  line-height: 1.35 !important;
+}
+
+/* ============================================================================
+   UNICA REGOLA SCROLLBAR TEMA SCURO (sidebar, menu Altro, dialoghi e liste)
+   ============================================================================ */
+.bc-dark-scroll,
+.basecamp-theme [class*="overflow-y-auto"],
+.basecamp-theme [class*="overflow-x-auto"],
+.basecamp-theme [data-radix-scroll-area-viewport],
+[role="dialog"][class*="overflow-y-auto"],
+[role="dialog"] [class*="overflow-y-auto"],
+[role="dialog"] [class*="overflow-x-auto"] {
+  scrollbar-width: thin;
+  scrollbar-color: var(--bc-border) var(--bc-surface);
+}
+
+.bc-dark-scroll::-webkit-scrollbar,
+.basecamp-theme [class*="overflow-y-auto"]::-webkit-scrollbar,
+.basecamp-theme [class*="overflow-x-auto"]::-webkit-scrollbar,
+.basecamp-theme [data-radix-scroll-area-viewport]::-webkit-scrollbar,
+[role="dialog"][class*="overflow-y-auto"]::-webkit-scrollbar,
+[role="dialog"] [class*="overflow-y-auto"]::-webkit-scrollbar,
+[role="dialog"] [class*="overflow-x-auto"]::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.bc-dark-scroll::-webkit-scrollbar-track,
+.basecamp-theme [class*="overflow-y-auto"]::-webkit-scrollbar-track,
+.basecamp-theme [class*="overflow-x-auto"]::-webkit-scrollbar-track,
+.basecamp-theme [data-radix-scroll-area-viewport]::-webkit-scrollbar-track,
+[role="dialog"][class*="overflow-y-auto"]::-webkit-scrollbar-track,
+[role="dialog"] [class*="overflow-y-auto"]::-webkit-scrollbar-track,
+[role="dialog"] [class*="overflow-x-auto"]::-webkit-scrollbar-track {
+  background: var(--bc-surface);
+}
+
+.bc-dark-scroll::-webkit-scrollbar-thumb,
+.basecamp-theme [class*="overflow-y-auto"]::-webkit-scrollbar-thumb,
+.basecamp-theme [class*="overflow-x-auto"]::-webkit-scrollbar-thumb,
+.basecamp-theme [data-radix-scroll-area-viewport]::-webkit-scrollbar-thumb,
+[role="dialog"][class*="overflow-y-auto"]::-webkit-scrollbar-thumb,
+[role="dialog"] [class*="overflow-y-auto"]::-webkit-scrollbar-thumb,
+[role="dialog"] [class*="overflow-x-auto"]::-webkit-scrollbar-thumb {
+  background-color: var(--bc-border);
+  border-radius: 9999px;
+}
+
+.bc-dark-scroll::-webkit-scrollbar-thumb:hover,
+.basecamp-theme [class*="overflow-y-auto"]::-webkit-scrollbar-thumb:hover,
+.basecamp-theme [class*="overflow-x-auto"]::-webkit-scrollbar-thumb:hover,
+.basecamp-theme [data-radix-scroll-area-viewport]::-webkit-scrollbar-thumb:hover,
+[role="dialog"][class*="overflow-y-auto"]::-webkit-scrollbar-thumb:hover,
+[role="dialog"] [class*="overflow-y-auto"]::-webkit-scrollbar-thumb:hover,
+[role="dialog"] [class*="overflow-x-auto"]::-webkit-scrollbar-thumb:hover {
+  background-color: var(--bc-muted);
+}
+
+/* ============================================================================
+   SCHEDE E FILTRI INTERATTIVI (attiva = Verde Aurora, inattiva = cliccabile)
+   ============================================================================ */
+.basecamp-theme .bc-tab-active {
+  background-color: var(--bc-accent) !important;
+  color: var(--bc-accent-fg) !important;
+  border: 1.5px solid var(--bc-accent) !important;
+  cursor: pointer;
+}
+
+.basecamp-theme .bc-tab-inactive {
+  background-color: var(--bc-surface) !important;
+  color: var(--bc-text) !important;
+  border: 1.5px solid var(--bc-border) !important;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.1s ease;
+}
+
+.basecamp-theme .bc-tab-inactive:hover {
+  border-color: var(--bc-accent) !important;
+  background-color: var(--bc-surface-2) !important;
+}
+
+.basecamp-theme .bc-tab-inactive:focus-visible,
+.basecamp-theme .bc-tab-active:focus-visible {
+  outline: 2px solid var(--bc-accent) !important;
+  outline-offset: 2px;
 }
 
 /* ============================================================================
@@ -24072,6 +24936,7 @@ body,
   border-color: var(--bc-border) !important;
 }
 
+
 === src/lib/utils.js ===
 import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge"
@@ -24097,7 +24962,7 @@ createRoot(document.getElementById('root')).render(
 === src/utils/appParamsUtils.js ===
 import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore";
 import { userQuery, userConfigDoc, userCheckinDocId } from "./userScope";
-import { getAuthorName } from "./authUser";
+import { getAuthorName, resolveAuthorDisplay } from "./authUser";
 import { createDefaultYearData, FERIE_CATEGORIES_META } from "./ferieUtils";
 
 export function hasParamValue(val) {
@@ -24974,11 +25839,11 @@ export async function saveAppParamsAndSync(db, params, user, changeNote = "Aggio
   return payload;
 }
 
-export function formatHistoryLine(params) {
+export function formatHistoryLine(params, currentUser = null) {
   if (!params) return null;
   const latest = Array.isArray(params.storico) && params.storico.length > 0 ? params.storico[0] : null;
   const rawDate = latest?.at || params.updatedAt;
-  const author = latest?.autore || params.creato_da || "Gioele";
+  const author = resolveAuthorDisplay(latest?.autore ? { autore: latest.autore, creato_da: params.creato_da } : params, currentUser);
   if (!rawDate) return null;
 
   let d = null;
@@ -25850,11 +26715,100 @@ export function formatAppParamsPlainText(rawParams) {
 }
 
 === src/utils/authUser.jsx ===
+function formatDisplayName(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function looksLikeRawUid(val) {
+  return typeof val === "string" && val.length >= 20 && !val.includes(" ") && !val.includes("@");
+}
+
+function getEmailLocalPart(user) {
+  if (!user?.email) return "";
+  return String(user.email).split("@")[0].trim();
+}
+
+/**
+ * Unica funzione centrale per il nome dell'utente loggato:
+ * 1) legge il campo `displayName` del profilo utente;
+ * 2) se è vuoto, ripiega sulla parte prima della `@` dell'email con la prima lettera maiuscola.
+ */
 export function getAuthorName(user) {
   if (!user) return "Utente";
-  if (user.displayName && user.displayName.trim()) return user.displayName.trim();
-  if (user.email) return user.email.split("@")[0];
-  return user.uid || "Utente";
+  if (user.displayName && user.displayName.trim()) {
+    return formatDisplayName(user.displayName.trim());
+  }
+  const localPart = getEmailLocalPart(user);
+  if (localPart) {
+    return formatDisplayName(localPart);
+  }
+  return "Utente";
+}
+
+function matchesCurrentUserAlias(rawStr, currentUser) {
+  if (!rawStr || !currentUser) return false;
+  const s = String(rawStr).trim();
+  if (!s) return false;
+  if (s === currentUser.uid) return true;
+  if (currentUser.email && s.toLowerCase() === String(currentUser.email).trim().toLowerCase()) {
+    return true;
+  }
+  const localPart = getEmailLocalPart(currentUser);
+  if (localPart && s.toLowerCase() === localPart.toLowerCase()) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Risolve in modo uniforme il nome dell'autore di qualsiasi documento o dato salvato
+ * senza modificare i dati su Firebase:
+ * - se il documento o il nome salvato corrisponde all'utente corrente (UID, email o username email),
+ *   restituisce sempre `getAuthorName(currentUser)` (es. "Gioele", mai "Gioele.garuti" o "gioele.garuti");
+ * - altrimenti formatta il nome salvato con iniziale maiuscola.
+ */
+export function resolveAuthorDisplay(item, currentUser = null) {
+  if (!item) return currentUser ? getAuthorName(currentUser) : "Utente";
+
+  // Se è un oggetto Firebase User
+  if (typeof item.email === "string" || typeof item.displayName === "string") {
+    return getAuthorName(item);
+  }
+
+  // Se è una stringa diretta
+  if (typeof item === "string") {
+    if (matchesCurrentUserAlias(item, currentUser)) {
+      return getAuthorName(currentUser);
+    }
+    return looksLikeRawUid(item)
+      ? currentUser
+        ? getAuthorName(currentUser)
+        : "Utente"
+      : formatDisplayName(item);
+  }
+
+  // Se il documento appartiene all'utente corrente (UID)
+  if (
+    currentUser &&
+    (item.creato_da === currentUser.uid || item.userId === currentUser.uid)
+  ) {
+    return getAuthorName(currentUser);
+  }
+
+  const candidates = [item.autore_nome, item.autore, item.creato_da];
+  for (const cand of candidates) {
+    if (!cand) continue;
+    if (matchesCurrentUserAlias(cand, currentUser)) {
+      return getAuthorName(currentUser);
+    }
+    if (!looksLikeRawUid(cand)) {
+      return formatDisplayName(cand);
+    }
+  }
+
+  return currentUser ? getAuthorName(currentUser) : "Utente";
 }
 
 function toMillis(val) {
@@ -25865,7 +26819,7 @@ function toMillis(val) {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
-export function getLastModification(items = []) {
+export function getLastModification(items = [], currentUser = null) {
   const list = Array.isArray(items)
     ? items.filter(Boolean)
     : [items].filter(Boolean);
@@ -25884,7 +26838,7 @@ export function getLastModification(items = []) {
       latestMs = ms;
       latest = {
         date: new Date(ms),
-        author: item.autore_nome || item.creato_da || "Utente",
+        author: resolveAuthorDisplay(item, currentUser),
       };
     }
   }
@@ -26429,8 +27383,8 @@ export function computeBancaOreState(bancaOreDoc, registroRecords = []) {
 
 === src/utils/brandUtils.js ===
 import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore";
-import { userQuery, userConfigDoc, userCheckinDocId } from "./userScope";
-import { getAuthorName } from "./authUser";
+import { userConfigDoc } from "./userScope";
+import { getAuthorName, resolveAuthorDisplay } from "./authUser";
 
 const BRAND_CACHE_KEY = "basecamp_brand_cache_v1";
 
@@ -26500,6 +27454,14 @@ export function createInitialBrand() {
     textColor: "#eef4f8",
     accentColor: "#2ee6a6",
     mainIcon: "mountain",
+    sectionNames: {
+      soldi: "Soldi",
+      ferie: "Ferie",
+      idee: "Idee",
+      viaggi: "Viaggi",
+      palestra: "Palestra",
+      impostazioni: "Impostazioni",
+    },
     sectionIcons: {
       soldi: "wallet",
       ferie: "sun",
@@ -26523,6 +27485,10 @@ export function mergeBrandWithDefaults(saved) {
     textColor: saved.textColor || def.textColor,
     accentColor: saved.accentColor || def.accentColor,
     mainIcon: saved.mainIcon || def.mainIcon,
+    sectionNames: {
+      ...def.sectionNames,
+      ...(saved.sectionNames || {}),
+    },
     sectionIcons: {
       ...def.sectionIcons,
       ...(saved.sectionIcons || {}),
@@ -26561,7 +27527,8 @@ export async function loadOrInitBrand(db, user) {
   const author = getAuthorName(user);
   const initial = {
     ...createInitialBrand(),
-    creato_da: user.uid, autore_nome: author,
+    creato_da: user.uid,
+    autore_nome: author,
     updatedAt: now,
     storico: [
       {
@@ -26587,7 +27554,8 @@ export async function saveBrand(db, brand, user, nota = "Aggiornamento brand") {
 
   const payload = {
     ...merged,
-    creato_da: user.uid, autore_nome: author,
+    creato_da: user.uid,
+    autore_nome: author,
     updatedAt: now,
     storico: nextHistory,
   };
@@ -26597,7 +27565,6 @@ export async function saveBrand(db, brand, user, nota = "Aggiornamento brand") {
   return payload;
 }
 
-// --- CALCOLO COLORI DERIVATI & CONTRASTO AA ---
 function hexToRgb(hex) {
   const clean = String(hex || "").replace("#", "").trim();
   const full =
@@ -26640,9 +27607,6 @@ export function getContrastingFg(hexBg) {
   return lum > 0.35 ? "#0a1114" : "#f4f8fb";
 }
 
-/**
- * Genera lo SVG della favicon (leggibile anche a 16px) in base alla variante scelta e ai colori del brand.
- */
 export function buildFaviconSvgString(brand) {
   const b = mergeBrandWithDefaults(brand);
   const bg = b.bgColor;
@@ -26656,19 +27620,12 @@ export function buildFaviconSvgString(brand) {
   } else if (b.mainIcon === "flag") {
     inner = `<path d="M11 25V7" stroke="${accent}" stroke-width="2.4" stroke-linecap="round"/><path d="M11 8l12 4.5L11 17" fill="none" stroke="${accent}" stroke-width="2.4" stroke-linejoin="round"/>`;
   } else {
-    // mountain (default): due linee pulite che formano il picco dentro un quadrato arrotondato
     inner = `<path d="M6.5 23L16 9l9.5 14" fill="none" stroke="${accent}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="1.5" y="1.5" width="29" height="29" rx="7" fill="${bg}" stroke="${accent}" stroke-width="2"/>${inner}</svg>`;
 }
 
-/**
- * Applica immediatamente al documento:
- * - CSS Custom Properties (--bc-bg, --bc-surface, --bc-surface-2, --bc-border, --bc-text, --bc-muted, --bc-accent, --bc-accent-fg, ecc.)
- * - <title> dinamico
- * - <link rel="icon"> SVG dinamico
- */
 export function applyBrandToDocument(rawBrand) {
   if (typeof document === "undefined") return;
   const b = mergeBrandWithDefaults(rawBrand);
@@ -26710,7 +27667,6 @@ export function applyBrandToDocument(rawBrand) {
   root.dataset.basecampTheme = isLightBg ? "light" : "dark";
   document.title = b.appName;
 
-  // Aggiorna favicon SVG inline
   const svgStr = buildFaviconSvgString(b);
   const dataUrl = `data:image/svg+xml,${encodeURIComponent(svgStr)}`;
   let link = document.querySelector("link[rel='icon']");
@@ -26723,11 +27679,14 @@ export function applyBrandToDocument(rawBrand) {
   link.href = dataUrl;
 }
 
-export function formatBrandHistoryLine(brand) {
+export function formatBrandHistoryLine(brand, currentUser = null) {
   if (!brand) return null;
   const latest = Array.isArray(brand.storico) && brand.storico.length > 0 ? brand.storico[0] : null;
   const rawDate = latest?.at || brand.updatedAt;
-  const author = latest?.autore || brand.creato_da || "Gioele";
+  const author = resolveAuthorDisplay(
+    latest?.autore ? { autore: latest.autore, creato_da: brand.creato_da } : brand,
+    currentUser
+  );
   if (!rawDate) return null;
 
   let d = null;
@@ -26741,9 +27700,9 @@ export function formatBrandHistoryLine(brand) {
   return `Aggiornato il ${datePart} ${timePart}, da ${author}`;
 }
 
-export function formatBrandPlainText(rawBrand) {
+export function formatBrandPlainText(rawBrand, currentUser = null) {
   const b = mergeBrandWithDefaults(rawBrand);
-  const hist = formatBrandHistoryLine(b);
+  const hist = formatBrandHistoryLine(b, currentUser);
   const s = b.sectionIcons || {};
   return [
     "BRAND E INTERFACCIA (#/impostazioni)",
@@ -27092,6 +28051,25 @@ import { getBudgetLiberoForMonth, getCurrentMonthKey } from "./appParamsUtils";
 export const DEFAULT_ACCOUNTS = ["BBVA", "Revolut", "Contanti", "Altro"];
 
 /**
+ * Unica funzione di formattazione valuta in tutta l'app:
+ * stile italiano, simbolo euro, punto migliaia, virgola decimale,
+ * segno meno davanti al simbolo (es. "-€62,63", mai "€-62.63").
+ */
+export function formatCurrency(val, { showPlus = false, fallback = "da definire" } = {}) {
+  if (val === null || val === undefined || val === "" || Number.isNaN(Number(val))) {
+    return fallback;
+  }
+  const num = Math.round((Number(val) + Number.EPSILON) * 100) / 100;
+  const absFormatted = Math.abs(num).toLocaleString("it-IT", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  if (num < 0) return `-€${absFormatted}`;
+  if (num > 0 && showPlus) return `+€${absFormatted}`;
+  return `€${absFormatted}`;
+}
+
+/**
  * Legge il budget mensile dalle Impostazioni (`appParams`, rispettando la decorrenza
  * del mese richiesto) oppure da `settings.monthlyBudget`.
  * Se non definito, restituisce `null` (le viste mostrano "da definire" senza inventare cifre).
@@ -27104,6 +28082,63 @@ export function getMonthlyBudget(settings, appParams = null, monthKey = getCurre
   }
   const val = Number(settings?.monthlyBudget);
   return Number.isFinite(val) && val > 0 ? val : null;
+}
+
+/**
+ * Unica funzione condivisa per calcolare stato e percentuale del budget mensile
+ * (usata identica in Home, Dashboard Soldi, Riepiloghi e Stato).
+ */
+export function computeMonthlyBudgetStatus(
+  transactions = [],
+  settings = null,
+  appParams = null,
+  year = new Date().getFullYear(),
+  monthIdx = new Date().getMonth()
+) {
+  const monthKey = `${year}-${String(monthIdx + 1).padStart(2, "0")}`;
+  const budget = getMonthlyBudget(settings, appParams, monthKey);
+  const refundsMap = getLinkedRefundsMap(transactions);
+
+  const budgetTxs = transactions.filter((t) => {
+    if (isInternalTransfer(t)) return false;
+    if (t.vacationId) return false;
+    if (!countsInBudget(t)) return false;
+    const d = getTransactionDate(t);
+    return d.getFullYear() === year && d.getMonth() === monthIdx;
+  });
+
+  const spent =
+    Math.round(
+      (budgetTxs.reduce((sum, t) => sum + getNetExpenseAmount(t, refundsMap), 0) +
+        Number.EPSILON) *
+        100
+    ) / 100;
+
+  const remaining =
+    budget !== null
+      ? Math.round((budget - spent + Number.EPSILON) * 100) / 100
+      : null;
+
+  const percent =
+    budget !== null && budget > 0
+      ? Math.round((spent / budget) * 100)
+      : null;
+
+  const isOverBudget = budget !== null && spent > budget;
+  const isWarning = percent !== null && percent > 90;
+  const barPercent = percent !== null ? Math.min(percent, 100) : 0;
+
+  return {
+    monthKey,
+    spent,
+    budget,
+    remaining,
+    percent,
+    isOverBudget,
+    isWarning,
+    barPercent,
+    transactions: budgetTxs,
+  };
 }
 
 export function getAccountsList(settings) {
@@ -27479,7 +28514,7 @@ export async function runStep4MigrationAndVerify() {
 === src/utils/palestraUtils.js ===
 import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore";
 import { userQuery, userConfigDoc, userCheckinDocId } from "./userScope";
-import { getAuthorName } from "./authUser";
+import { getAuthorName, resolveAuthorDisplay } from "./authUser";
 
 export function createInitialPalestraScheda() {
   return {
@@ -27784,7 +28819,7 @@ export function formatPalestraPlainText(scheda, workouts = []) {
       : tipi.map((t) => {
           const latest = getLatestWorkoutForType(workouts, t.id);
           return latest
-            ? `- Ultimo "${t.nome}": ${formatIsoDateIt(latest.data)} (da ${latest.creato_da || "Gioele"})`
+            ? `- Ultimo "${t.nome}": ${formatIsoDateIt(latest.data)} (da ${resolveAuthorDisplay(latest)})`
             : `- Ultimo "${t.nome}": nessun allenamento registrato`;
         })),
   ];
@@ -27795,6 +28830,7 @@ export function formatPalestraPlainText(scheda, workouts = []) {
 
 
 === src/utils/pianoUtils.jsx ===
+import { formatCurrency } from "./financeUtils";
 import {
   hasParamValue,
   round2,
@@ -27825,13 +28861,7 @@ export function createInitialPiano() {
 }
 
 export function formatEuro(val) {
-  if (val === null || val === undefined || val === "" || Number.isNaN(Number(val))) {
-    return "da definire";
-  }
-  return `€ ${Number(val).toLocaleString("it-IT", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+  return formatCurrency(val);
 }
 
 function formatDateIt(iso) {
@@ -27952,6 +28982,278 @@ export function computePianoProjection(pianoData, latestDepositSnapshot, appPara
     missingParams: false,
   };
 }
+
+
+
+=== src/utils/sectionsConfig.js ===
+import {
+  LayoutDashboard,
+  List,
+  PiggyBank,
+  Compass,
+  ClipboardCheck,
+  Upload,
+  PieChart,
+  Repeat,
+  Landmark,
+  Scale,
+  FileText,
+  CalendarDays,
+  Lightbulb,
+  Palmtree,
+  Dumbbell,
+  Settings as SettingsIcon,
+  Home as HomeIcon,
+} from "lucide-react";
+
+/**
+ * Unico elenco centrale delle sezioni dell'hub (chiave, nome di default, icona, indirizzo,
+ * scheda principale, presenza nella barra principale mobile e sotto-pagine).
+ * Ogni componente (Home, barra in basso, sidebar desktop, menu Altro, intestazioni pagina,
+ * routing hash e Impostazioni) legge esclusivamente da qui.
+ * L'indirizzo (`hash` / `defaultTab`) rimane stabile anche se il nome visualizzato viene modificato.
+ */
+export const APP_SECTIONS = {
+  soldi: {
+    key: "soldi",
+    defaultName: "Soldi",
+    iconKey: "soldi",
+    navIcon: LayoutDashboard,
+    defaultTab: "dashboard",
+    hash: "#/dashboard",
+    group: "soldi",
+    mobilePrimary: true,
+    subItems: [
+      { id: "dashboard", label: "Dashboard", hash: "#/dashboard", icon: LayoutDashboard },
+      { id: "list", label: "Movimenti", hash: "#/movimenti", icon: List },
+      { id: "budget", label: "Budget", hash: "#/budget", icon: PiggyBank },
+      { id: "piano", label: "Piano", hash: "#/piano", icon: Compass },
+      { id: "checkin", label: "Check-in", hash: "#/checkin", icon: ClipboardCheck },
+      { id: "importa", label: "Importa", hash: "#/importa", icon: Upload },
+      { id: "stats", label: "Analisi", hash: "#/analisi", icon: PieChart },
+      { id: "abbonamenti", label: "Fissi", hash: "#/fissi", icon: Repeat },
+      { id: "patrimonio", label: "Conti", hash: "#/conti", icon: Landmark },
+      { id: "parita", label: "Parità", hash: "#/parita", icon: Scale },
+      { id: "stato", label: "Stato", hash: "#/stato", icon: FileText },
+    ],
+  },
+  ferie: {
+    key: "ferie",
+    defaultName: "Ferie",
+    iconKey: "ferie",
+    navIcon: CalendarDays,
+    defaultTab: "ferie",
+    hash: "#/ferie",
+    group: "ferie",
+    mobilePrimary: true,
+    subItems: [
+      { id: "ferie", label: "Registro", hash: "#/ferie", icon: CalendarDays },
+      { id: "ferie_anno", label: "Vista Anno", hash: "#/ferie/anno", icon: CalendarDays },
+      { id: "ferie_2027", label: "Piano 2027", hash: "#/ferie/2027", icon: Compass },
+      { id: "ferie_revisione", label: "Revisione", hash: "#/ferie/revisione", icon: ClipboardCheck },
+      { id: "ferie_importa", label: "Importa", hash: "#/ferie/importa", icon: Upload },
+      { id: "ferie_stato", label: "Stato", hash: "#/ferie/stato", icon: FileText },
+    ],
+  },
+  idee: {
+    key: "idee",
+    defaultName: "Idee",
+    iconKey: "idee",
+    navIcon: Lightbulb,
+    defaultTab: "idee",
+    hash: "#/idee",
+    group: "idee",
+    mobilePrimary: false,
+    subItems: [
+      { id: "idee", label: "Lista Idee", hash: "#/idee", icon: Lightbulb },
+      { id: "idee_importa", label: "Importa", hash: "#/idee/importa", icon: Upload },
+      { id: "idee_stato", label: "Stato", hash: "#/idee/stato", icon: FileText },
+    ],
+  },
+  viaggi: {
+    key: "viaggi",
+    defaultName: "Viaggi",
+    iconKey: "viaggi",
+    navIcon: Palmtree,
+    defaultTab: "viaggi",
+    hash: "#/viaggi",
+    legacyHashes: ["#/vacanze"],
+    group: "viaggi",
+    mobilePrimary: true,
+    subItems: [
+      { id: "viaggi", label: "Viaggi", hash: "#/viaggi", icon: Palmtree },
+    ],
+  },
+  palestra: {
+    key: "palestra",
+    defaultName: "Palestra",
+    iconKey: "palestra",
+    navIcon: Dumbbell,
+    defaultTab: "palestra",
+    hash: "#/palestra",
+    group: "palestra",
+    mobilePrimary: true,
+    subItems: [
+      { id: "palestra", label: "Palestra", hash: "#/palestra", icon: Dumbbell },
+      { id: "palestra_analisi", label: "Analisi", hash: "#/palestra/analisi", icon: PieChart },
+    ],
+  },
+  impostazioni: {
+    key: "impostazioni",
+    defaultName: "Impostazioni",
+    iconKey: "impostazioni",
+    navIcon: SettingsIcon,
+    defaultTab: "settings",
+    hash: "#/impostazioni",
+    group: "impostazioni",
+    mobilePrimary: false,
+    subItems: [
+      { id: "settings", label: "Impostazioni", hash: "#/impostazioni", icon: SettingsIcon },
+    ],
+  },
+};
+
+export const SECTION_ORDER = [
+  "soldi",
+  "ferie",
+  "idee",
+  "viaggi",
+  "palestra",
+  "impostazioni",
+];
+
+/**
+ * Mappa tab -> hash canonico generata dall'elenco unico APP_SECTIONS.
+ */
+export function buildTabToHashMap() {
+  const map = {
+    home: "#/",
+    obiettivi: "#/obiettivi",
+    trofei: "#/trofei",
+  };
+  for (const sec of Object.values(APP_SECTIONS)) {
+    map[sec.defaultTab] = sec.hash;
+    for (const sub of sec.subItems) {
+      map[sub.id] = sub.hash;
+    }
+  }
+  return map;
+}
+
+/**
+ * Mappa hash -> tab generata dall'elenco unico APP_SECTIONS.
+ */
+export function buildHashToTabMap() {
+  const map = {
+    "": "home",
+    "#": "home",
+    "#/": "home",
+    "#/home": "home",
+    "#/patrimonio": "patrimonio",
+    "#/obiettivi": "obiettivi",
+    "#/trofei": "trofei",
+  };
+  for (const sec of Object.values(APP_SECTIONS)) {
+    map[sec.hash.toLowerCase()] = sec.defaultTab;
+    for (const sub of sec.subItems) {
+      map[sub.hash.toLowerCase()] = sub.id;
+    }
+  }
+  return map;
+}
+
+/**
+ * Normalizza eventuali vecchi indirizzi (#/vacanze e sotto-indirizzi #/vacanze/...)
+ * nel nuovo indirizzo canonico (#/viaggi e #/viaggi/...).
+ */
+export function normalizeLegacyHash(rawHash) {
+  const h = String(rawHash || "").trim();
+  const lower = h.toLowerCase();
+  if (lower === "#/vacanze") {
+    return "#/viaggi";
+  }
+  if (lower.startsWith("#/vacanze/")) {
+    return "#/viaggi/" + h.slice("#/vacanze/".length);
+  }
+  return h;
+}
+
+/**
+ * Restituisce il nome della sezione (personalizzabile dalle Impostazioni Brand,
+ * con fallback al nome canonico unico).
+ */
+export function getSectionName(brand, sectionKey) {
+  const sec = APP_SECTIONS[sectionKey];
+  if (!sec) return sectionKey;
+  const custom = brand?.sectionNames?.[sectionKey];
+  if (typeof custom === "string" && custom.trim()) {
+    return custom.trim();
+  }
+  return sec.defaultName;
+}
+
+/**
+ * Mappa tab attivo -> gruppo sezione
+ */
+export function getAppGroup(tab) {
+  if (!tab || tab === "home") return "home";
+  if (tab === "settings" || tab === "obiettivi" || tab === "trofei") return "impostazioni";
+  for (const sec of Object.values(APP_SECTIONS)) {
+    if (sec.defaultTab === tab || sec.subItems.some((s) => s.id === tab)) {
+      return sec.group;
+    }
+  }
+  return "home";
+}
+
+/**
+ * Restituisce le 5 voci principali della barra in basso su mobile:
+ * Home + le 4 sezioni marcate `mobilePrimary: true` (Soldi, Ferie, Viaggi, Palestra).
+ * La 6a voce nella barra è "Altro", che apre il pannello con tutte le altre sezioni e sotto-pagine.
+ */
+export function getMobilePrimaryNavItems(brand) {
+  const primarySections = SECTION_ORDER.map((k) => APP_SECTIONS[k]).filter(
+    (s) => s.mobilePrimary
+  );
+  return [
+    {
+      key: "home",
+      tabId: "home",
+      hash: "#/",
+      group: "home",
+      label: "Home",
+      icon: HomeIcon,
+    },
+    ...primarySections.map((sec) => ({
+      key: sec.key,
+      tabId: sec.defaultTab,
+      hash: sec.hash,
+      group: sec.group,
+      label: getSectionName(brand, sec.key),
+      icon: sec.navIcon,
+    })),
+  ];
+}
+
+/**
+ * Restituisce l'elenco completo delle 6 sezioni con nome dinamico e sotto-pagine.
+ */
+export function getAllSectionsList(brand) {
+  return SECTION_ORDER.map((key) => {
+    const sec = APP_SECTIONS[key];
+    const label = getSectionName(brand, key);
+    return {
+      ...sec,
+      label,
+      subItems: sec.subItems.map((sub) =>
+        sub.id === sec.defaultTab && (key === "viaggi" || key === "palestra" || key === "impostazioni")
+          ? { ...sub, label }
+          : sub
+      ),
+    };
+  });
+}
+
 
 === src/utils/userScope.js ===
 import { collection, doc, query, where } from "firebase/firestore";

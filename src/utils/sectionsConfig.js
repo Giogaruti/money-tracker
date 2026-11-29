@@ -21,8 +21,9 @@ import {
 /**
  * Unico elenco centrale delle sezioni dell'hub (chiave, nome di default, icona, indirizzo,
  * scheda principale, presenza nella barra principale mobile e sotto-pagine).
- * Ogni componente (Home, barra in basso, sidebar desktop, intestazioni pagina, Impostazioni)
- * legge esclusivamente da qui.
+ * Ogni componente (Home, barra in basso, sidebar desktop, menu Altro, intestazioni pagina,
+ * routing hash e Impostazioni) legge esclusivamente da qui.
+ * L'indirizzo (`hash` / `defaultTab`) rimane stabile anche se il nome visualizzato viene modificato.
  */
 export const APP_SECTIONS = {
   soldi: {
@@ -86,12 +87,13 @@ export const APP_SECTIONS = {
     defaultName: "Viaggi",
     iconKey: "viaggi",
     navIcon: Palmtree,
-    defaultTab: "vacanze",
-    hash: "#/vacanze",
-    group: "vacanze",
+    defaultTab: "viaggi",
+    hash: "#/viaggi",
+    legacyHashes: ["#/vacanze"],
+    group: "viaggi",
     mobilePrimary: true,
     subItems: [
-      { id: "vacanze", label: "Viaggi", hash: "#/vacanze", icon: Palmtree },
+      { id: "viaggi", label: "Viaggi", hash: "#/viaggi", icon: Palmtree },
     ],
   },
   palestra: {
@@ -131,6 +133,62 @@ export const SECTION_ORDER = [
   "palestra",
   "impostazioni",
 ];
+
+/**
+ * Mappa tab -> hash canonico generata dall'elenco unico APP_SECTIONS.
+ */
+export function buildTabToHashMap() {
+  const map = {
+    home: "#/",
+    obiettivi: "#/obiettivi",
+    trofei: "#/trofei",
+  };
+  for (const sec of Object.values(APP_SECTIONS)) {
+    map[sec.defaultTab] = sec.hash;
+    for (const sub of sec.subItems) {
+      map[sub.id] = sub.hash;
+    }
+  }
+  return map;
+}
+
+/**
+ * Mappa hash -> tab generata dall'elenco unico APP_SECTIONS.
+ */
+export function buildHashToTabMap() {
+  const map = {
+    "": "home",
+    "#": "home",
+    "#/": "home",
+    "#/home": "home",
+    "#/patrimonio": "patrimonio",
+    "#/obiettivi": "obiettivi",
+    "#/trofei": "trofei",
+  };
+  for (const sec of Object.values(APP_SECTIONS)) {
+    map[sec.hash.toLowerCase()] = sec.defaultTab;
+    for (const sub of sec.subItems) {
+      map[sub.hash.toLowerCase()] = sub.id;
+    }
+  }
+  return map;
+}
+
+/**
+ * Normalizza eventuali vecchi indirizzi (#/vacanze e sotto-indirizzi #/vacanze/...)
+ * nel nuovo indirizzo canonico (#/viaggi e #/viaggi/...).
+ */
+export function normalizeLegacyHash(rawHash) {
+  const h = String(rawHash || "").trim();
+  const lower = h.toLowerCase();
+  if (lower === "#/vacanze") {
+    return "#/viaggi";
+  }
+  if (lower.startsWith("#/vacanze/")) {
+    return "#/viaggi/" + h.slice("#/vacanze/".length);
+  }
+  return h;
+}
 
 /**
  * Restituisce il nome della sezione (personalizzabile dalle Impostazioni Brand,
@@ -173,6 +231,7 @@ export function getMobilePrimaryNavItems(brand) {
     {
       key: "home",
       tabId: "home",
+      hash: "#/",
       group: "home",
       label: "Home",
       icon: HomeIcon,
@@ -180,6 +239,7 @@ export function getMobilePrimaryNavItems(brand) {
     ...primarySections.map((sec) => ({
       key: sec.key,
       tabId: sec.defaultTab,
+      hash: sec.hash,
       group: sec.group,
       label: getSectionName(brand, sec.key),
       icon: sec.navIcon,

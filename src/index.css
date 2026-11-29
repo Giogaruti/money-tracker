@@ -15,6 +15,12 @@
   --bc-accent-border: rgba(46, 230, 166, 0.42);
   --bc-font-min: 0.75rem; /* 12px dimensione minima globale */
 
+  /* Spazio inferiore mobile: altezza barra in basso + pulsante Aggiungi + margine */
+  --bc-mobile-nav-h: 64px;
+  --bc-fab-h: 48px;
+  --bc-fab-gap: 12px;
+  --bc-mobile-bottom-clearance: calc(var(--bc-mobile-nav-h) + var(--bc-fab-h) + var(--bc-fab-gap) + 24px);
+
   /* shadcn tokens sincronizzati sul tema Basecamp */
   --background: 218 22% 7%;
   --foreground: 204 38% 95%;
@@ -47,6 +53,20 @@ body,
 }
 
 /* ============================================================================
+   SPAZIO VUOTO IN FONDO AI CONTENUTI SU MOBILE & POSIZIONE FAB (variabile unica)
+   ============================================================================ */
+@media (max-width: 767px) {
+  .bc-mobile-main-clearance {
+    padding-bottom: var(--bc-mobile-bottom-clearance) !important;
+  }
+
+  .bc-mobile-fab {
+    bottom: calc(var(--bc-mobile-nav-h) + var(--bc-fab-gap)) !important;
+    height: var(--bc-fab-h) !important;
+  }
+}
+
+/* ============================================================================
    DIMENSIONE MINIMA TESTO (12px) IN TUTTA L'APP (var(--bc-font-min))
    ============================================================================ */
 .basecamp-theme .text-\[8px\],
@@ -64,28 +84,58 @@ body,
 }
 
 /* ============================================================================
-   SCROLLBAR DARK THEME PER SIDEBAR DESKTOP (Firefox + Chrome/Safari)
+   UNICA REGOLA SCROLLBAR TEMA SCURO (sidebar, menu Altro, dialoghi e liste)
    ============================================================================ */
-.bc-sidebar-scroll {
+.bc-dark-scroll,
+.basecamp-theme [class*="overflow-y-auto"],
+.basecamp-theme [class*="overflow-x-auto"],
+.basecamp-theme [data-radix-scroll-area-viewport],
+[role="dialog"][class*="overflow-y-auto"],
+[role="dialog"] [class*="overflow-y-auto"],
+[role="dialog"] [class*="overflow-x-auto"] {
   scrollbar-width: thin;
   scrollbar-color: var(--bc-border) var(--bc-surface);
 }
 
-.bc-sidebar-scroll::-webkit-scrollbar {
+.bc-dark-scroll::-webkit-scrollbar,
+.basecamp-theme [class*="overflow-y-auto"]::-webkit-scrollbar,
+.basecamp-theme [class*="overflow-x-auto"]::-webkit-scrollbar,
+.basecamp-theme [data-radix-scroll-area-viewport]::-webkit-scrollbar,
+[role="dialog"][class*="overflow-y-auto"]::-webkit-scrollbar,
+[role="dialog"] [class*="overflow-y-auto"]::-webkit-scrollbar,
+[role="dialog"] [class*="overflow-x-auto"]::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
-.bc-sidebar-scroll::-webkit-scrollbar-track {
+.bc-dark-scroll::-webkit-scrollbar-track,
+.basecamp-theme [class*="overflow-y-auto"]::-webkit-scrollbar-track,
+.basecamp-theme [class*="overflow-x-auto"]::-webkit-scrollbar-track,
+.basecamp-theme [data-radix-scroll-area-viewport]::-webkit-scrollbar-track,
+[role="dialog"][class*="overflow-y-auto"]::-webkit-scrollbar-track,
+[role="dialog"] [class*="overflow-y-auto"]::-webkit-scrollbar-track,
+[role="dialog"] [class*="overflow-x-auto"]::-webkit-scrollbar-track {
   background: var(--bc-surface);
 }
 
-.bc-sidebar-scroll::-webkit-scrollbar-thumb {
+.bc-dark-scroll::-webkit-scrollbar-thumb,
+.basecamp-theme [class*="overflow-y-auto"]::-webkit-scrollbar-thumb,
+.basecamp-theme [class*="overflow-x-auto"]::-webkit-scrollbar-thumb,
+.basecamp-theme [data-radix-scroll-area-viewport]::-webkit-scrollbar-thumb,
+[role="dialog"][class*="overflow-y-auto"]::-webkit-scrollbar-thumb,
+[role="dialog"] [class*="overflow-y-auto"]::-webkit-scrollbar-thumb,
+[role="dialog"] [class*="overflow-x-auto"]::-webkit-scrollbar-thumb {
   background-color: var(--bc-border);
   border-radius: 9999px;
 }
 
-.bc-sidebar-scroll::-webkit-scrollbar-thumb:hover {
+.bc-dark-scroll::-webkit-scrollbar-thumb:hover,
+.basecamp-theme [class*="overflow-y-auto"]::-webkit-scrollbar-thumb:hover,
+.basecamp-theme [class*="overflow-x-auto"]::-webkit-scrollbar-thumb:hover,
+.basecamp-theme [data-radix-scroll-area-viewport]::-webkit-scrollbar-thumb:hover,
+[role="dialog"][class*="overflow-y-auto"]::-webkit-scrollbar-thumb:hover,
+[role="dialog"] [class*="overflow-y-auto"]::-webkit-scrollbar-thumb:hover,
+[role="dialog"] [class*="overflow-x-auto"]::-webkit-scrollbar-thumb:hover {
   background-color: var(--bc-muted);
 }
 

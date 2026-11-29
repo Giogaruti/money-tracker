@@ -1,6 +1,6 @@
 import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore";
 import { userQuery, userConfigDoc, userCheckinDocId } from "./userScope";
-import { getAuthorName } from "./authUser";
+import { getAuthorName, resolveAuthorDisplay } from "./authUser";
 
 export function createInitialPalestraScheda() {
   return {
@@ -305,7 +305,7 @@ export function formatPalestraPlainText(scheda, workouts = []) {
       : tipi.map((t) => {
           const latest = getLatestWorkoutForType(workouts, t.id);
           return latest
-            ? `- Ultimo "${t.nome}": ${formatIsoDateIt(latest.data)} (da ${latest.creato_da || "Gioele"})`
+            ? `- Ultimo "${t.nome}": ${formatIsoDateIt(latest.data)} (da ${resolveAuthorDisplay(latest)})`
             : `- Ultimo "${t.nome}": nessun allenamento registrato`;
         })),
   ];

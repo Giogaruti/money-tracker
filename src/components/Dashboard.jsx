@@ -339,7 +339,7 @@ export default function Dashboard({ transactions, settings, appParams = null, br
   const barScalePercent = realPercent !== null ? Math.min(realPercent, 100) : 0;
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 pb-6">
+    <div className="space-y-6 animate-in fade-in duration-500">
       <div className="flex items-center gap-2.5 px-1">
         <SectionIcon section="soldi" variant={brand?.sectionIcons?.soldi} size={24} color="var(--bc-accent)" />
         <h2 className="text-2xl font-black text-slate-900 tracking-tight">

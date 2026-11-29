@@ -31,6 +31,7 @@ import { toMillis } from "../utils/ideeUtils";
 import { formatIsoDateIt } from "../utils/palestraUtils";
 import { APP_SECTIONS, getSectionName } from "../utils/sectionsConfig";
 import { SectionIcon } from "./BrandIcons";
+import Logo from "./Logo";
 
 const ITALIAN_MONTHS = {
   gennaio: 0, febbraio: 1, marzo: 2, aprile: 3, maggio: 4, giugno: 5,
@@ -359,9 +360,18 @@ export default function Home({
       {/* HEADER */}
       <header className="space-y-1">
         <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-center gap-2.5">
-          <HomeIcon className="text-blue-600" size={26} />
-          Home
-        </h1>
+  <Logo
+    variant={brand?.logoVariant || "peak"}
+    size={28}
+    color={brand?.accentColor}
+    bgColor={brand?.bgColor}
+    strokeWidth={brand?.logoStrokeWidth}
+    peakGap={brand?.logoPeakGap}
+    baseInset={brand?.logoBaseInset}
+    alt="Basecamp"
+  />
+  Home
+</h1>
         <p className="text-xs sm:text-sm text-slate-500 font-medium">
           Panoramica rapida dell'hub ({currentMonthLabel}).
         </p>

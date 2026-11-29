@@ -37,7 +37,7 @@ import {
   Calendar,
   TrendingUp,
 } from "lucide-react";
-import { getAuthorName } from '../utils/authUser';
+import { getAuthorName, resolveAuthorDisplay } from '../utils/authUser';
 import { formatCurrency, getTransactionTipo } from '../utils/financeUtils';
 import { STEP4_SCHEMA_VERSION } from '../utils/migrationStep4';
 import LastUpdatedBar from './LastUpdatedBar';
@@ -536,7 +536,7 @@ export default function Patrimonio({ transactions = [] }) {
                     <p className="text-[10px] font-bold text-slate-500 mt-0.5 flex items-center gap-1.5">
                       <Calendar size={10} />
                       {snap.date ? new Date(snap.date).toLocaleDateString('it-IT') : '—'}
-                      {snap.creato_da ? ` • da ${snap.creato_da}` : ''}
+                      {(snap.autore_nome || snap.creato_da) ? ` • da ${resolveAuthorDisplay(snap, user)}` : ''}
                     </p>
                     {snap.nota && (
                       <p className="text-[10px] text-slate-400 italic mt-0.5">{snap.nota}</p>
@@ -673,7 +673,7 @@ export default function Patrimonio({ transactions = [] }) {
                     <p className="text-[10px] font-semibold text-slate-400 mt-2 flex items-center gap-1">
                       <Calendar size={10} />
                       Istantanea del {new Date(m.latestSnap.date).toLocaleDateString('it-IT')}
-                      {m.latestSnap.creato_da ? ` • da ${m.latestSnap.creato_da}` : ''}
+                      {(m.latestSnap.autore_nome || m.latestSnap.creato_da) ? ` • da ${resolveAuthorDisplay(m.latestSnap, user)}` : ''}
                     </p>
                   )}
                 </div>

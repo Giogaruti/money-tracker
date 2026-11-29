@@ -180,10 +180,37 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
       const maxRiporto = resolveMaxRiporto(cat.id, scadObj.riporto, config?.limiteRiportoGiorni);
 
       const warnings = [];
-      let riportoExplanation =
-        maxRiporto !== null
-          ? `Nessun allarme di riporto: il residuo (${formatQty(residuoDopoPianificati, cat.unita)}) non supera il limite di ${maxRiporto} ${cat.unita} al 31/12.`
-          : `Nessun limite numerico di riporto configurato per questa categoria.`;
+      let riportoExplanation = `Scadenza: ${scadObj.scadenza}.`;
+
+      if (maxRiporto !== null && residuoDopoPianificati !== null) {
+        if (residuoDopoPianificati > maxRiporto) {
+          const daPerdere =
+            Math.round((residuoDopoPianificati - maxRiporto + Number.EPSILON) * 100) / 100;
+          const fraseRiporto = `Al 31/12 ne riporti al massimo ${formatQty(
+            maxRiporto,
+            cat.unita
+          )}: usa gli altri ${formatQty(
+            daPerdere,
+            cat.unita
+          )} entro fine anno o li perdi (residuo ${formatQty(
+            residuoDopoPianificati,
+            cat.unita
+          )}). I ${formatQty(maxRiporto, cat.unita)} riportati scadono: ${scadObj.scadenza}.`;
+          warnings.push(fraseRiporto);
+          riportoExplanation = fraseRiporto;
+        } else {
+          riportoExplanation = `Al 31/12 riporti tutti i ${formatQty(
+            Math.max(0, residuoDopoPianificati),
+            cat.unita
+          )} residui (entro il limite massimo di ${formatQty(
+            maxRiporto,
+            cat.unita
+          )}). I ${formatQty(
+            Math.max(0, residuoDopoPianificati),
+            cat.unita
+          )} riportati scadono: ${scadObj.scadenza}.`;
+        }
+      }
 
       if (residuoDopoPianificati !== null && residuoDopoPianificati > 0) {
         const expiryDate = resolveExpiryDate(scadObj.scadenza, selectedYear);
@@ -201,21 +228,6 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
               cat.unita
             )}.`
           );
-        }
-
-        if (maxRiporto !== null && residuoDopoPianificati > maxRiporto) {
-          const eccedenza =
-            Math.round((residuoDopoPianificati - maxRiporto + Number.EPSILON) * 100) / 100;
-          warnings.push(
-            `Riporto oltre il massimo consentito (${maxRiporto} ${cat.unita} al 31/12): residuo ${formatQty(
-              residuoDopoPianificati,
-              cat.unita
-            )} (+${formatQty(eccedenza, cat.unita)} in eccesso).`
-          );
-          riportoExplanation = `L'allarme di riporto compare perché il residuo (${formatQty(
-            residuoDopoPianificati,
-            cat.unita
-          )}) supera il massimo riportabile al 31/12 (${maxRiporto} ${cat.unita}), anche se la scadenza finale indicata è "${scadObj.scadenza}".`;
         }
       }
 
@@ -291,7 +303,7 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
       </CardHeader>
 
       <CardContent className="p-5 space-y-4">
-        {/* RIQUADRO COMPRIMIBILE "COME SI CALCOLA" (valori reali e spiegazione regole) */}
+        {/* RIQUADRO COMPRIMIBILE "COME SI CALCOLA" */}
         {showHowItWorks && (
           <div
             id="ferie-come-si-calcola"
@@ -338,11 +350,7 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
                           : "da definire"}
                       </strong>
                     </p>
-                    <p className="text-slate-600">
-                      • Scadenza: <strong>{r.scadenza}</strong> | Riporto:{" "}
-                      <strong>{r.riporto}</strong>
-                    </p>
-                    <p className="text-amber-800 font-semibold">{r.riportoExplanation}</p>
+                    <p className="text-amber-800 font-semibold">• {r.riportoExplanation}</p>
                   </div>
                 ))}
 
@@ -504,7 +512,9 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
                   <span className="flex items-center gap-1">
                     <Info size={12} className="text-slate-400" />
-                    Scadenza: <strong>{row.scadenza}</strong>
+                    {row.maxRiporto !== null
+                      ? `Scadenza giorni riportati: ${row.scadenza}`
+                      : `Scadenza: ${row.scadenza}`}
                   </span>
                   {row.warnings.map((w, idx) => (
                     <span key={idx} className="text-amber-700 font-bold">

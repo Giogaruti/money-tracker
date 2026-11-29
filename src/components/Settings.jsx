@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from '../firebase/config';
 import { doc, getDoc, setDoc, Timestamp } from 'firebase/firestore';
-import { getAuth } from 'firebase/auth';
+import { getAuth, updateProfile } from 'firebase/auth';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import {
-  Save, Heart, Target, Star, Trash2, ChevronDown, ChevronRight,
+  Save, Heart, Target, Star, Trash2, ChevronDown, ChevronRight, UserCheck,
   Award, Sparkles, Wallet, Plus, Database, CheckCircle2, RefreshCw,
   Download, Upload, AlertTriangle
 } from "lucide-react";
@@ -39,7 +39,7 @@ const AVAILABLE_CATEGORIES = [
   { id: 'altro', label: 'Altro' },
 ];
 
-export default function Settings({ userId, user, onOpenTab, transactions = [], brand = null }) {
+export default function Settings({ userId, user, onOpenTab, onProfileUpdated, transactions = [], brand = null }) {
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isExtraOpen, setIsExtraOpen] = useState(false);
@@ -54,6 +54,39 @@ export default function Settings({ userId, user, onOpenTab, transactions = [], b
   const fileInputRef = useRef(null);
 
   const activeUser = user || getAuth().currentUser;
+  const [displayNameInput, setDisplayNameInput] = useState(() => getAuthorName(activeUser));
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileConfirm, setProfileConfirm] = useState('');
+
+  useEffect(() => {
+    setDisplayNameInput(getAuthorName(activeUser));
+  }, [activeUser]);
+
+  const handleSaveDisplayName = async (e) => {
+    e.preventDefault();
+    const current = getAuth().currentUser || activeUser;
+    if (!current) return;
+    const cleanName = displayNameInput.trim();
+    setSavingProfile(true);
+    setProfileConfirm('');
+    try {
+      await updateProfile(current, { displayName: cleanName });
+      if (typeof current.reload === 'function') {
+        await current.reload();
+      }
+      const resolved = getAuthorName(getAuth().currentUser || current);
+      setDisplayNameInput(resolved);
+      if (onProfileUpdated) onProfileUpdated();
+      const msg = `Nome visualizzato aggiornato a "${resolved}".`;
+      setProfileConfirm(msg);
+      toast.success(msg);
+    } catch (err) {
+      console.error('Errore aggiornamento nome visualizzato:', err);
+      toast.error('Errore nel salvataggio del nome visualizzato.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   useEffect(() => {
     if (!userId) return;
@@ -230,6 +263,73 @@ export default function Settings({ userId, user, onOpenTab, transactions = [], b
           <Save className="mr-2" size={18} /> Salva
         </Button>
       </header>
+
+      {/* PROFILO UTENTE: NOME VISUALIZZATO */}
+      <Card
+        id="settings-profile-card"
+        data-testid="settings-profile-card"
+        className="border border-slate-200 shadow-xl rounded-[2.5rem] bg-white"
+      >
+        <CardHeader className="pb-2">
+          <CardTitle className="text-lg font-black text-slate-900 flex items-center gap-2">
+            <UserCheck size={20} style={{ color: "var(--bc-accent)" }} />
+            Profilo & Nome visualizzato
+          </CardTitle>
+          <p className="text-xs text-slate-500">
+            Questo nome compare ovunque nell'app ("da ...", nella sidebar e nei riepiloghi). Se lasciato vuoto, viene usata la parte prima della @ dell'email con l'iniziale maiuscola.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <form onSubmit={handleSaveDisplayName} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div className="sm:col-span-5 space-y-1">
+              <Label htmlFor="settings-display-name" className="text-xs font-black uppercase text-slate-400">
+                Nome visualizzato
+              </Label>
+              <Input
+                id="settings-display-name"
+                data-testid="settings-display-name"
+                name="displayName"
+                value={displayNameInput}
+                onChange={(e) => setDisplayNameInput(e.target.value)}
+                placeholder="Es. Gioele"
+                className="h-11 rounded-xl font-black text-sm"
+              />
+            </div>
+            <div className="sm:col-span-4 space-y-1">
+              <Label className="text-xs font-black uppercase text-slate-400">
+                Email account
+              </Label>
+              <Input
+                readOnly
+                value={activeUser?.email || ""}
+                className="h-11 rounded-xl text-xs font-semibold opacity-75"
+              />
+            </div>
+            <div className="sm:col-span-3">
+              <Button
+                id="btn-save-display-name"
+                data-testid="btn-save-display-name"
+                type="submit"
+                disabled={savingProfile}
+                className="w-full h-11 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-black"
+              >
+                <Save size={14} className="mr-1.5" />
+                {savingProfile ? "Salvataggio..." : "Salva nome"}
+              </Button>
+            </div>
+          </form>
+          {profileConfirm && (
+            <p
+              id="profile-save-confirmation"
+              data-testid="profile-save-confirmation"
+              role="status"
+              className="text-xs font-black text-emerald-600 flex items-center gap-1.5"
+            >
+              <CheckCircle2 size={14} /> {profileConfirm}
+            </p>
+          )}
+        </CardContent>
+      </Card>
 
       <ImpostazioniBrand user={activeUser} brand={brand} />
 

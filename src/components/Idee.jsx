@@ -1472,7 +1472,7 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
                                         : "text-slate-800 font-black"
                                     }
                                   >
-                                    {c.autore || "Gioele"}
+                                    {resolveAuthorDisplay({ autore: c.autore }, user)}
                                   </span>
                                   <span className="text-slate-400">
                                     {formatIdeaDateTime(c.createdAt)}
@@ -1799,7 +1799,7 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
                     : "font-black text-slate-800"
                 }
               >
-                {editingIdea?.autore || currentAuthor}
+                {editingIdea ? resolveAuthorDisplay(editingIdea, user) : currentAuthor}
               </span>
             </div>
 
