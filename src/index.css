@@ -2,58 +2,272 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  :root {
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
-    --card: 0 0% 100%;
-    --card-foreground: 240 10% 3.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 3.9%;
-    --primary: 240 5.9% 10%;
-    --primary-foreground: 0 0% 98%;
-    --secondary: 240 4.8% 95.9%;
-    --secondary-foreground: 240 5.9% 10%;
-    --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
-    --accent: 240 4.8% 95.9%;
-    --accent-foreground: 240 5.9% 10%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 240 10% 3.9%;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
-    --radius: 0.5rem
-  }
-  .dark {
-    --background: 240 10% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 240 10% 3.9%;
-    --card-foreground: 0 0% 98%;
-    --popover: 240 10% 3.9%;
-    --popover-foreground: 0 0% 98%;
-    --primary: 0 0% 98%;
-    --primary-foreground: 240 5.9% 10%;
-    --secondary: 240 3.7% 15.9%;
-    --secondary-foreground: 0 0% 98%;
-    --muted: 240 3.7% 15.9%;
-    --muted-foreground: 240 5% 64.9%;
-    --accent: 240 3.7% 15.9%;
-    --accent-foreground: 0 0% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
-    --border: 240 3.7% 15.9%;
-    --input: 240 3.7% 15.9%;
-    --ring: 240 4.9% 83.9%;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%
-  }
+:root {
+  --bc-bg: #0e1116;
+  --bc-surface: #161b22;
+  --bc-surface-2: #1f2630;
+  --bc-border: #2a323e;
+  --bc-text: #eef4f8;
+  --bc-muted: #94a3b8;
+  --bc-accent: #2ee6a6;
+  --bc-accent-fg: #071a14;
+  --bc-accent-soft: rgba(46, 230, 166, 0.16);
+  --bc-accent-border: rgba(46, 230, 166, 0.42);
+
+  /* shadcn tokens sincronizzati sul tema Basecamp */
+  --background: 218 22% 7%;
+  --foreground: 204 38% 95%;
+  --card: 215 21% 11%;
+  --card-foreground: 204 38% 95%;
+  --popover: 215 21% 11%;
+  --popover-foreground: 204 38% 95%;
+  --primary: 159 79% 54%;
+  --primary-foreground: 161 58% 6%;
+  --secondary: 215 21% 15%;
+  --secondary-foreground: 204 38% 95%;
+  --muted: 215 21% 15%;
+  --muted-foreground: 215 20% 65%;
+  --accent: 159 79% 54%;
+  --accent-foreground: 161 58% 6%;
+  --destructive: 0 72% 60%;
+  --destructive-foreground: 0 0% 98%;
+  --border: 216 19% 20%;
+  --input: 216 19% 20%;
+  --ring: 159 79% 54%;
+  --radius: 0.75rem;
+}
+
+html,
+body,
+#root {
+  background-color: var(--bc-bg) !important;
+  color: var(--bc-text) !important;
+  min-height: 100vh;
+}
+
+/* ============================================================================
+   REFACTOR GLOBALE TEMA BASECAMP (alimentato da CSS variables --bc-*)
+   ============================================================================ */
+.basecamp-theme {
+  background-color: var(--bc-bg) !important;
+  color: var(--bc-text) !important;
+}
+
+[role="dialog"],
+[data-radix-popper-content-wrapper] {
+  color: var(--bc-text);
+}
+
+/* Superfici e sfondi */
+.basecamp-theme.bg-gray-50,
+.basecamp-theme .bg-gray-50,
+.basecamp-theme.bg-slate-950,
+.basecamp-theme .bg-slate-950 {
+  background-color: var(--bc-bg) !important;
+}
+
+.basecamp-theme .bg-white,
+[role="dialog"].bg-white,
+[role="dialog"] .bg-white,
+[data-radix-popper-content-wrapper] .bg-white {
+  background-color: var(--bc-surface) !important;
+  color: var(--bc-text) !important;
+  border-color: var(--bc-border) !important;
+}
+
+.basecamp-theme .bg-slate-50,
+.basecamp-theme .bg-slate-50\/70,
+.basecamp-theme .bg-slate-50\/80,
+.basecamp-theme .bg-slate-100,
+.basecamp-theme .bg-slate-200,
+[role="dialog"] .bg-slate-50,
+[role="dialog"] .bg-slate-100 {
+  background-color: var(--bc-surface-2) !important;
+  color: var(--bc-text) !important;
+}
+
+.basecamp-theme .bg-slate-900 {
+  background-color: var(--bc-surface) !important;
+  color: var(--bc-text) !important;
+  border: 1px solid var(--bc-border);
+}
+
+/* Bordi */
+.basecamp-theme .border-slate-50,
+.basecamp-theme .border-slate-100,
+.basecamp-theme .border-slate-200,
+.basecamp-theme .border-slate-200\/70,
+.basecamp-theme .border-slate-200\/80,
+.basecamp-theme .border-slate-300,
+.basecamp-theme .border-t,
+.basecamp-theme .border-r,
+.basecamp-theme .border-b,
+[role="dialog"] .border-slate-100,
+[role="dialog"] .border-slate-200 {
+  border-color: var(--bc-border) !important;
+}
+
+.basecamp-theme .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--bc-border) !important;
+}
+
+/* Testi (contrasto AA garantito) */
+.basecamp-theme .text-slate-900,
+.basecamp-theme .text-slate-800,
+.basecamp-theme .text-slate-700,
+[role="dialog"] .text-slate-900,
+[role="dialog"] .text-slate-800,
+[role="dialog"] .text-slate-700 {
+  color: var(--bc-text) !important;
+}
+
+.basecamp-theme .text-slate-600,
+.basecamp-theme .text-slate-500,
+.basecamp-theme .text-slate-400,
+[role="dialog"] .text-slate-600,
+[role="dialog"] .text-slate-500,
+[role="dialog"] .text-slate-400 {
+  color: var(--bc-muted) !important;
+}
+
+/* Colore di accento (Verde Aurora) SOLO su CTA, voci attive, link e numeri chiave */
+.basecamp-theme .bg-blue-600,
+.basecamp-theme .bg-blue-700,
+.basecamp-theme .bc-btn-primary,
+.basecamp-theme .bc-nav-active,
+[role="dialog"] .bg-blue-600 {
+  background-color: var(--bc-accent) !important;
+  color: var(--bc-accent-fg) !important;
+  border-color: var(--bc-accent) !important;
+}
+
+.basecamp-theme .bg-blue-600:hover,
+.basecamp-theme .hover\:bg-blue-700:hover,
+.basecamp-theme .bc-btn-primary:hover {
+  filter: brightness(0.92);
+}
+
+.basecamp-theme .bc-nav-active svg,
+.basecamp-theme .bg-blue-600 svg {
+  color: var(--bc-accent-fg) !important;
+}
+
+.basecamp-theme .text-blue-600,
+.basecamp-theme .text-blue-700,
+.basecamp-theme .text-blue-500,
+.basecamp-theme .text-blue-400,
+.basecamp-theme .text-emerald-600,
+.basecamp-theme .text-emerald-700,
+.basecamp-theme .text-emerald-400,
+.basecamp-theme .text-indigo-700,
+.basecamp-theme .text-teal-700 {
+  color: var(--bc-accent) !important;
+}
+
+.basecamp-theme .bg-blue-50,
+.basecamp-theme .bg-blue-50\/50,
+.basecamp-theme .bg-blue-50\/60,
+.basecamp-theme .bg-blue-50\/70,
+.basecamp-theme .bg-emerald-50,
+.basecamp-theme .bg-emerald-50\/50,
+.basecamp-theme .bg-emerald-50\/70,
+.basecamp-theme .bg-indigo-50,
+.basecamp-theme .bg-teal-50,
+.basecamp-theme .bg-emerald-100 {
+  background-color: var(--bc-accent-soft) !important;
+  color: var(--bc-text) !important;
+}
+
+.basecamp-theme .border-blue-100,
+.basecamp-theme .border-blue-200,
+.basecamp-theme .border-blue-300,
+.basecamp-theme .border-emerald-100,
+.basecamp-theme .border-emerald-200,
+.bc-selected-ring {
+  border-color: var(--bc-accent-border) !important;
+  background-color: var(--bc-accent-soft) !important;
+}
+
+.basecamp-theme .text-emerald-900,
+.basecamp-theme .text-emerald-800,
+.basecamp-theme .text-emerald-950,
+.basecamp-theme .text-blue-950,
+.basecamp-theme .text-blue-800 {
+  color: var(--bc-text) !important;
+}
+
+/* Avvisi (giallo/ambra ammorbidito per tema scuro) */
+.basecamp-theme .bg-amber-50,
+.basecamp-theme .bg-amber-50\/40,
+.basecamp-theme .bg-amber-50\/60,
+.basecamp-theme .bg-amber-100,
+.basecamp-theme .bg-yellow-50 {
+  background-color: rgba(251, 191, 36, 0.14) !important;
+  color: #fde68a !important;
+}
+.basecamp-theme .border-amber-200,
+.basecamp-theme .border-amber-300,
+.basecamp-theme .border-yellow-100 {
+  border-color: rgba(251, 191, 36, 0.42) !important;
+}
+.basecamp-theme .text-amber-950,
+.basecamp-theme .text-amber-900,
+.basecamp-theme .text-amber-800,
+.basecamp-theme .text-amber-700,
+.basecamp-theme .text-amber-600,
+.basecamp-theme .text-yellow-700,
+.basecamp-theme .text-yellow-900 {
+  color: #fbbf24 !important;
+}
+
+/* Errori (rosso ammorbidito per tema scuro) */
+.basecamp-theme .bg-rose-50,
+.basecamp-theme .bg-rose-50\/40,
+.basecamp-theme .bg-rose-50\/50,
+.basecamp-theme .bg-rose-100,
+.basecamp-theme .bg-red-50 {
+  background-color: rgba(248, 113, 113, 0.14) !important;
+  color: #fecaca !important;
+}
+.basecamp-theme .border-rose-200 {
+  border-color: rgba(248, 113, 113, 0.45) !important;
+}
+.basecamp-theme .text-rose-900,
+.basecamp-theme .text-rose-700,
+.basecamp-theme .text-rose-600,
+.basecamp-theme .text-rose-500,
+.basecamp-theme .text-red-500,
+.basecamp-theme .text-red-400 {
+  color: #f87171 !important;
+}
+
+/* Input, select, textarea e bottoni outline */
+.basecamp-theme input,
+.basecamp-theme select,
+.basecamp-theme textarea,
+[role="dialog"] input,
+[role="dialog"] select,
+[role="dialog"] textarea {
+  background-color: var(--bc-surface-2) !important;
+  color: var(--bc-text) !important;
+  border-color: var(--bc-border) !important;
+}
+
+.basecamp-theme input::placeholder,
+.basecamp-theme textarea::placeholder {
+  color: var(--bc-muted) !important;
+  opacity: 0.75;
+}
+
+.basecamp-theme .hover\:bg-slate-50:hover,
+.basecamp-theme .hover\:bg-slate-100:hover,
+.basecamp-theme .hover\:bg-slate-50\/70:hover,
+.basecamp-theme .hover\:bg-slate-50\/80:hover {
+  background-color: var(--bc-surface-2) !important;
+}
+
+.basecamp-theme pre {
+  background-color: var(--bc-surface-2) !important;
+  color: var(--bc-text) !important;
+  border-color: var(--bc-border) !important;
 }

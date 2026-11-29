@@ -8,168 +8,196 @@ import {
   RadialBarChart, RadialBar, 
   ScatterChart, Scatter, ZAxis 
 } from "recharts";
-import { getAuth } from 'firebase/auth';
 import { Activity, PieChart as PieIcon, TrendingUp, Palmtree, Target, Radar as RadarIcon, Sparkles } from "lucide-react";
+import LastUpdatedBar from "./LastUpdatedBar";
+import {
+  getMonthlyBudget,
+  getTransactionDate,
+  getTransactionTipo,
+  isInternalTransfer,
+  countsInBudget,
+  getLinkedRefundsMap,
+  getNetExpenseAmount,
+} from "../utils/financeUtils";
 
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#06b6d4"];
 
 export default function AdvancedAnalytics({ transactions, settings }) {
-  const auth = getAuth();
-  const user = auth.currentUser;
-
   const [selectedMonth, setSelectedMonth] = useState(`${new Date().getMonth()}-${new Date().getFullYear()}`);
-  const budgetLimit = settings?.monthlyBudget || 400;
+  const budgetLimit = getMonthlyBudget(settings);
+  const showExtraWidgets = Boolean(settings?.showExtraWidgets);
+
+  const refundsMap = useMemo(() => getLinkedRefundsMap(transactions), [transactions]);
+
+  const realTransactions = useMemo(
+    () => transactions.filter((t) => !isInternalTransfer(t)),
+    [transactions]
+  );
 
   const availableMonths = useMemo(() => {
-    const months = transactions
-      .filter(t => t.userId === user?.uid)
-      .map(t => {
-        const d = t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date(t.date);
-        return {
-          id: `${d.getMonth()}-${d.getFullYear()}`,
-          label: d.toLocaleDateString("it-IT", { month: "long", year: "numeric" }),
-          timestamp: d.getTime()
-        };
-      });
-    
-    const unique = Array.from(new Set(months.map(m => m.id))).map(id => months.find(m => m.id === id));
-    return unique.sort((a, b) => b.timestamp - a.timestamp);
-  }, [transactions, user]);
+    const months = realTransactions.map((t) => {
+      const d = getTransactionDate(t);
+      return {
+        id: `${d.getMonth()}-${d.getFullYear()}`,
+        label: d.toLocaleDateString("it-IT", { month: "long", year: "numeric" }),
+        timestamp: d.getTime(),
+      };
+    });
 
-  const userTransactions = useMemo(() => {
-    return transactions.filter(t => t.userId === user?.uid);
-  }, [transactions, user]);
+    const unique = Array.from(new Set(months.map((m) => m.id))).map((id) =>
+      months.find((m) => m.id === id)
+    );
+    return unique.sort((a, b) => b.timestamp - a.timestamp);
+  }, [realTransactions]);
 
   const currentMonthTransactions = useMemo(() => {
-    return userTransactions.filter(t => {
-      const d = t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date(t.date);
+    return realTransactions.filter((t) => {
+      const d = getTransactionDate(t);
       return `${d.getMonth()}-${d.getFullYear()}` === selectedMonth;
     });
-  }, [userTransactions, selectedMonth]);
+  }, [realTransactions, selectedMonth]);
 
-  const currentMonthExpenses = currentMonthTransactions.filter(t => t.type === 'expense');
+  const currentMonthExpenses = currentMonthTransactions.filter(
+    (t) => getTransactionTipo(t) === "uscita"
+  );
+  const currentMonthBudgetExpenses = currentMonthTransactions.filter((t) =>
+    countsInBudget(t)
+  );
 
   // 1. CASHFLOW 6 MESI
   const cashflowData = useMemo(() => {
     const last6Months = [];
     const today = new Date();
-    
+
     for (let i = 5; i >= 0; i--) {
       const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
-      const monthId = `${d.getMonth()}-${d.getFullYear()}`;
-      
-      const monthTrans = userTransactions.filter(t => {
-        const td = t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date(t.date);
+
+      const monthTrans = realTransactions.filter((t) => {
+        const td = getTransactionDate(t);
         return td.getMonth() === d.getMonth() && td.getFullYear() === d.getFullYear();
       });
 
-      const entrate = monthTrans.filter(t => t.type === 'income').reduce((acc, curr) => acc + curr.amount, 0);
-      const uscite = monthTrans.filter(t => t.type === 'expense').reduce((acc, curr) => acc + curr.amount, 0);
+      const entrate = monthTrans
+        .filter((t) => {
+          const tipo = getTransactionTipo(t);
+          return tipo === "entrata" || (tipo === "rimborso" && !t.rimborsa_movimento);
+        })
+        .reduce((acc, curr) => acc + Number(curr.amount || 0), 0);
+
+      const uscite = monthTrans
+        .filter((t) => getTransactionTipo(t) === "uscita")
+        .reduce((acc, curr) => acc + getNetExpenseAmount(curr, refundsMap), 0);
 
       last6Months.push({
-        name: d.toLocaleDateString('it-IT', { month: 'short' }),
-        Entrate: entrate,
-        Uscite: uscite
+        name: d.toLocaleDateString("it-IT", { month: "short" }),
+        Entrate: Number(entrate.toFixed(2)),
+        Uscite: Number(uscite.toFixed(2)),
       });
     }
     return last6Months;
-  }, [userTransactions]);
+  }, [realTransactions, refundsMap]);
 
-  // 2. CATEGORIE
+  // 2. CATEGORIE (spese nette)
   const categoryData = useMemo(() => {
     const catMap = currentMonthExpenses.reduce((acc, t) => {
-      acc[t.category] = (acc[t.category] || 0) + t.amount;
+      const net = getNetExpenseAmount(t, refundsMap);
+      acc[t.category] = (acc[t.category] || 0) + net;
       return acc;
     }, {});
-    
+
     return Object.entries(catMap)
-      .map(([name, value]) => ({ name, value }))
+      .map(([name, value]) => ({ name, value: Number(value.toFixed(2)) }))
+      .filter((d) => d.value > 0)
       .sort((a, b) => b.value - a.value);
-  }, [currentMonthExpenses]);
+  }, [currentMonthExpenses, refundsMap]);
 
   // 3. ANDAMENTO GIORNALIERO
   const dailyTrendData = useMemo(() => {
     if (currentMonthExpenses.length === 0) return [];
-    const [month, year] = selectedMonth.split('-');
+    const [month, year] = selectedMonth.split("-");
     const daysInMonth = new Date(year, parseInt(month) + 1, 0).getDate();
-    
+
     const trend = [];
     let cumulative = 0;
 
     for (let i = 1; i <= daysInMonth; i++) {
       const daySum = currentMonthExpenses
-        .filter(t => {
-          const d = t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date(t.date);
-          return d.getDate() === i;
-        })
-        .reduce((acc, t) => acc + t.amount, 0);
-      
+        .filter((t) => getTransactionDate(t).getDate() === i)
+        .reduce((acc, t) => acc + getNetExpenseAmount(t, refundsMap), 0);
+
       cumulative += daySum;
-      
+
       const isCurrentMonth = `${new Date().getMonth()}-${new Date().getFullYear()}` === selectedMonth;
       if (isCurrentMonth && i > new Date().getDate()) break;
 
-      trend.push({ day: i, Totale: cumulative });
+      trend.push({ day: i, Totale: Number(cumulative.toFixed(2)) });
     }
     return trend;
-  }, [currentMonthExpenses, selectedMonth]);
+  }, [currentMonthExpenses, selectedMonth, refundsMap]);
 
   // 4. ROUTINE VS VACANZE
   const vacationVsRoutineData = useMemo(() => {
-    const routine = currentMonthExpenses.filter(t => !t.vacationId).reduce((acc, t) => acc + t.amount, 0);
-    const vacanze = currentMonthExpenses.filter(t => t.vacationId).reduce((acc, t) => acc + t.amount, 0);
-    
+    const routine = currentMonthExpenses
+      .filter((t) => !t.vacationId)
+      .reduce((acc, t) => acc + getNetExpenseAmount(t, refundsMap), 0);
+    const vacanze = currentMonthExpenses
+      .filter((t) => t.vacationId)
+      .reduce((acc, t) => acc + getNetExpenseAmount(t, refundsMap), 0);
+
     return [
-      { name: 'Routine', value: routine, fill: '#3b82f6' },
-      { name: 'Vacanze', value: vacanze, fill: '#10b981' }
-    ].filter(d => d.value > 0);
-  }, [currentMonthExpenses]);
+      { name: "Routine", value: Number(routine.toFixed(2)), fill: "#3b82f6" },
+      { name: "Vacanze", value: Number(vacanze.toFixed(2)), fill: "#10b981" },
+    ].filter((d) => d.value > 0);
+  }, [currentMonthExpenses, refundsMap]);
 
   // 5. RADAR ABITUDINI
   const radarData = useMemo(() => {
     const days = [
-      { subject: 'Dom', A: 0 }, { subject: 'Lun', A: 0 }, { subject: 'Mar', A: 0 },
-      { subject: 'Mer', A: 0 }, { subject: 'Gio', A: 0 }, { subject: 'Ven', A: 0 },
-      { subject: 'Sab', A: 0 }
+      { subject: "Dom", A: 0 }, { subject: "Lun", A: 0 }, { subject: "Mar", A: 0 },
+      { subject: "Mer", A: 0 }, { subject: "Gio", A: 0 }, { subject: "Ven", A: 0 },
+      { subject: "Sab", A: 0 },
     ];
-    currentMonthExpenses.forEach(t => {
-      const d = t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date(t.date);
-      days[d.getDay()].A += t.amount;
+    currentMonthExpenses.forEach((t) => {
+      const d = getTransactionDate(t);
+      days[d.getDay()].A += getNetExpenseAmount(t, refundsMap);
     });
     return days;
-  }, [currentMonthExpenses]);
+  }, [currentMonthExpenses, refundsMap]);
 
-  // 6. TERMOMETRO BUDGET
+  // 6. TERMOMETRO BUDGET (Budget Unico, al netto dei rimborsi e solo conta_nel_budget)
   const radialData = useMemo(() => {
-    const totalSpent = currentMonthExpenses.reduce((acc, t) => acc + t.amount, 0);
+    const totalSpent = currentMonthBudgetExpenses.reduce(
+      (acc, t) => acc + getNetExpenseAmount(t, refundsMap),
+      0
+    );
     const percentage = Math.min((totalSpent / budgetLimit) * 100, 100);
-    
-    let fill = "#10b981"; 
+
+    let fill = "#10b981";
     if (percentage > 50) fill = "#f59e0b";
     if (percentage > 80) fill = "#ef4444";
 
     return [
-      { name: 'Budget', value: budgetLimit, fill: '#f1f5f9' },
-      { name: 'Speso', value: totalSpent, fill: fill }
+      { name: "Budget", value: budgetLimit, fill: "#f1f5f9" },
+      { name: "Speso", value: Number(totalSpent.toFixed(2)), fill: fill },
     ];
-  }, [currentMonthExpenses, budgetLimit]);
+  }, [currentMonthBudgetExpenses, budgetLimit, refundsMap]);
 
-  // 7. COSTELLAZIONE ACQUISTI
+  // 7. COSTELLAZIONE ACQUISTI (EXTRA)
   const scatterData = useMemo(() => {
-    const categoriesMap = { 'casa': 1, 'cibo': 2, 'trasporti': 3, 'shopping': 4, 'svago': 5, 'salute': 6, 'altro': 7 };
-    return currentMonthExpenses.map(t => {
-      const d = t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date(t.date);
+    const categoriesMap = { casa: 1, cibo: 2, trasporti: 3, shopping: 4, svago: 5, salute: 6, altro: 7 };
+    return currentMonthExpenses.map((t) => {
+      const d = getTransactionDate(t);
       return {
         giorno: d.getDate(),
         categoriaNum: categoriesMap[t.category] || 7,
         nomeCategoria: t.category,
-        importo: t.amount,
-        descrizione: t.label
+        importo: getNetExpenseAmount(t, refundsMap),
+        descrizione: t.label,
       };
     });
-  }, [currentMonthExpenses]);
+  }, [currentMonthExpenses, refundsMap]);
 
-  const tooltipStyle = { borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)', backgroundColor: 'white' };
+  const tooltipStyle = { borderRadius: "16px", border: "none", boxShadow: "0 10px 15px -3px rgba(0,0,0,0.1)", backgroundColor: "white" };
 
   return (
     <div className="w-full space-y-8 pb-20 px-2 animate-in fade-in duration-500">
@@ -179,6 +207,7 @@ export default function AdvancedAnalytics({ transactions, settings }) {
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight">Esplorazione Globale</h2>
           <p className="text-slate-500 text-xs font-bold uppercase tracking-widest mt-1">L'intero panorama delle tue finanze</p>
+          <LastUpdatedBar items={transactions} />
         </div>
         <Select value={selectedMonth} onValueChange={setSelectedMonth}>
           <SelectTrigger className="w-48 bg-slate-50 border-none rounded-xl font-bold h-12 shadow-sm">
@@ -195,7 +224,6 @@ export default function AdvancedAnalytics({ transactions, settings }) {
       {/* METRICHE ESSENZIALI */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         
-        {/* CASHFLOW 6 MESI */}
         <Card className="border-none shadow-xl rounded-[2rem] bg-white">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
@@ -208,8 +236,8 @@ export default function AdvancedAnalytics({ transactions, settings }) {
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                 <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: "bold" }} />
                 <YAxis hide />
-                <RechartsTooltip contentStyle={tooltipStyle} cursor={{ fill: 'transparent' }} />
-                <Legend iconType="circle" wrapperStyle={{ fontSize: '12px', fontWeight: 'bold' }} />
+                <RechartsTooltip contentStyle={tooltipStyle} cursor={{ fill: "transparent" }} />
+                <Legend iconType="circle" wrapperStyle={{ fontSize: "12px", fontWeight: "bold" }} />
                 <Bar dataKey="Entrate" fill="#10b981" radius={[4, 4, 0, 0]} barSize={12} />
                 <Bar dataKey="Uscite" fill="#ef4444" radius={[4, 4, 0, 0]} barSize={12} />
               </BarChart>
@@ -217,7 +245,6 @@ export default function AdvancedAnalytics({ transactions, settings }) {
           </CardContent>
         </Card>
 
-        {/* ANDAMENTO SPESA MENSILE */}
         <Card className="border-none shadow-xl rounded-[2rem] bg-white">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
@@ -229,7 +256,7 @@ export default function AdvancedAnalytics({ transactions, settings }) {
               <LineChart data={dailyTrendData}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                 <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: "bold" }} />
-                <YAxis hide domain={['auto', 'auto']} />
+                <YAxis hide domain={["auto", "auto"]} />
                 <RechartsTooltip contentStyle={tooltipStyle} />
                 <Line type="monotone" dataKey="Totale" stroke="#f97316" strokeWidth={4} dot={false} activeDot={{ r: 6 }} />
               </LineChart>
@@ -237,7 +264,6 @@ export default function AdvancedAnalytics({ transactions, settings }) {
           </CardContent>
         </Card>
 
-        {/* CATEGORIE CIAMBELLA */}
         <Card className="border-none shadow-xl rounded-[2rem] bg-white">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
@@ -254,7 +280,7 @@ export default function AdvancedAnalytics({ transactions, settings }) {
                     ))}
                   </Pie>
                   <RechartsTooltip contentStyle={tooltipStyle} />
-                  <Legend iconType="circle" layout="vertical" verticalAlign="middle" align="right" wrapperStyle={{ fontSize: '11px', fontWeight: 'bold' }} />
+                  <Legend iconType="circle" layout="vertical" verticalAlign="middle" align="right" wrapperStyle={{ fontSize: "11px", fontWeight: "bold" }} />
                 </PieChart>
               </ResponsiveContainer>
             ) : (
@@ -263,7 +289,6 @@ export default function AdvancedAnalytics({ transactions, settings }) {
           </CardContent>
         </Card>
 
-        {/* ROUTINE VS VACANZE */}
         <Card className="border-none shadow-xl rounded-[2rem] bg-slate-900 text-white">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
@@ -276,7 +301,7 @@ export default function AdvancedAnalytics({ transactions, settings }) {
                 <BarChart data={vacationVsRoutineData} layout="vertical" margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
                   <XAxis type="number" hide />
                   <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} tick={{ fontSize: 12, fontWeight: "bold", fill: "#fff" }} />
-                  <RechartsTooltip contentStyle={{ ...tooltipStyle, backgroundColor: '#1e293b', color: '#fff' }} cursor={{ fill: 'rgba(255,255,255,0.05)' }} />
+                  <RechartsTooltip contentStyle={{ ...tooltipStyle, backgroundColor: "#1e293b", color: "#fff" }} cursor={{ fill: "rgba(255,255,255,0.05)" }} />
                   <Bar dataKey="value" radius={[0, 8, 8, 0]} barSize={30}>
                     {vacationVsRoutineData.map((entry, index) => (
                       <Cell key={`cell-${index}`} fill={entry.fill} />
@@ -292,10 +317,9 @@ export default function AdvancedAnalytics({ transactions, settings }) {
 
       </div>
 
-      {/* METRICHE AVANZATE / PARTICOLARI */}
+      {/* METRICHE AVANZATE */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
         
-        {/* RADAR ABITUDINI */}
         <Card className="border-none shadow-xl rounded-[2rem] bg-white">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
@@ -314,7 +338,6 @@ export default function AdvancedAnalytics({ transactions, settings }) {
           </CardContent>
         </Card>
 
-        {/* TERMOMETRO BUDGET */}
         <Card className="border-none shadow-xl rounded-[2rem] bg-slate-50">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
@@ -330,52 +353,53 @@ export default function AdvancedAnalytics({ transactions, settings }) {
                 startAngle={180} endAngle={0}
               >
                 <RadialBar minAngle={15} background clockWise dataKey="value" cornerRadius={10} />
-                <RechartsTooltip contentStyle={tooltipStyle} cursor={{fill: 'transparent'}} />
+                <RechartsTooltip contentStyle={tooltipStyle} cursor={{ fill: "transparent" }} />
               </RadialBarChart>
             </ResponsiveContainer>
             <div className="absolute top-[60%] left-1/2 -translate-x-1/2 -translate-y-1/2 text-center">
-              <p className="text-3xl font-black text-slate-900">€ {radialData[1].value.toFixed(0)}</p>
+              <p className="text-3xl font-black text-slate-900">€ {radialData[1].value.toFixed(2)}</p>
               <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-1">su € {budgetLimit}</p>
             </div>
           </CardContent>
         </Card>
 
-        {/* COSTELLAZIONE ACQUISTI (Largo per entrambe le colonne) */}
-        <Card className="border-none shadow-xl rounded-[2rem] bg-white md:col-span-2">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
-              <Sparkles size={16} className="text-pink-500" /> Costellazione degli Acquisti
-            </CardTitle>
-            <p className="text-[10px] text-slate-500 font-medium italic mt-1">Grandi bolle indicano spese importanti nel corso del mese.</p>
-          </CardHeader>
-          <CardContent className="h-80 pt-4">
-            <ResponsiveContainer width="100%" height="100%">
-              <ScatterChart margin={{ top: 20, right: 30, bottom: 20, left: -20 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis type="number" dataKey="giorno" name="Giorno" domain={[1, 31]} tickCount={10} axisLine={false} tickLine={false} tick={{fontSize: 10, fontWeight: 'bold'}} label={{ value: 'Giorno del mese', position: 'insideBottom', offset: -10, fontSize: 10, fill: '#94a3b8' }} />
-                <YAxis type="number" dataKey="categoriaNum" name="Cat" domain={[0, 8]} hide />
-                <ZAxis type="number" dataKey="importo" range={[50, 800]} name="Importo" />
-                <RechartsTooltip 
-                  cursor={{ strokeDasharray: '3 3' }} 
-                  content={({ active, payload }) => {
-                    if (active && payload && payload.length) {
-                      const data = payload[0].payload;
-                      return (
-                        <div className="bg-white p-4 rounded-2xl shadow-xl border border-slate-100">
-                          <p className="text-[10px] font-black uppercase text-pink-500 mb-1">{data.nomeCategoria}</p>
-                          <p className="text-sm font-black text-slate-900">{data.descrizione}</p>
-                          <p className="text-xs font-bold text-slate-500 mt-1">€ {data.importo} (Giorno {data.giorno})</p>
-                        </div>
-                      );
-                    }
-                    return null;
-                  }} 
-                />
-                <Scatter data={scatterData} fill="#ec4899" fillOpacity={0.6} />
-              </ScatterChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
+        {showExtraWidgets && (
+          <Card className="border-none shadow-xl rounded-[2rem] bg-white md:col-span-2">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
+                <Sparkles size={16} className="text-pink-500" /> Costellazione degli Acquisti
+              </CardTitle>
+              <p className="text-[10px] text-slate-500 font-medium italic mt-1">Grandi bolle indicano spese importanti nel corso del mese.</p>
+            </CardHeader>
+            <CardContent className="h-80 pt-4">
+              <ResponsiveContainer width="100%" height="100%">
+                <ScatterChart margin={{ top: 20, right: 30, bottom: 20, left: -20 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                  <XAxis type="number" dataKey="giorno" name="Giorno" domain={[1, 31]} tickCount={10} axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: "bold" }} label={{ value: "Giorno del mese", position: "insideBottom", offset: -10, fontSize: 10, fill: "#94a3b8" }} />
+                  <YAxis type="number" dataKey="categoriaNum" name="Cat" domain={[0, 8]} hide />
+                  <ZAxis type="number" dataKey="importo" range={[50, 800]} name="Importo" />
+                  <RechartsTooltip 
+                    cursor={{ strokeDasharray: "3 3" }} 
+                    content={({ active, payload }) => {
+                      if (active && payload && payload.length) {
+                        const data = payload[0].payload;
+                        return (
+                          <div className="bg-white p-4 rounded-2xl shadow-xl border border-slate-100">
+                            <p className="text-[10px] font-black uppercase text-pink-500 mb-1">{data.nomeCategoria}</p>
+                            <p className="text-sm font-black text-slate-900">{data.descrizione}</p>
+                            <p className="text-xs font-bold text-slate-500 mt-1">€ {data.importo} (Giorno {data.giorno})</p>
+                          </div>
+                        );
+                      }
+                      return null;
+                    }} 
+                  />
+                  <Scatter data={scatterData} fill="#ec4899" fillOpacity={0.6} />
+                </ScatterChart>
+              </ResponsiveContainer>
+            </CardContent>
+          </Card>
+        )}
 
       </div>
     </div>

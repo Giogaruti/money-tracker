@@ -1,0 +1,2777 @@
+﻿=== App.jsx ===
+import React, { useState, useEffect } from 'react';
+import { auth, db } from './firebase/config';
+import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { collection, query, onSnapshot, orderBy, doc, where } from 'firebase/firestore';
+import { registerSW } from 'virtual:pwa-register'
+
+
+
+// Componenti shadcn
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Toaster } from "@/components/ui/sonner"
+
+// Tuoi componenti
+import AddTransaction from './components/AddTransaction';
+import Dashboard from './components/Dashboard';
+import TransactionList from './components/TransactionList';
+import AdvancedAnalytics from './components/AdvancedAnalytics';
+import Patrimonio from './components/Patrimonio';
+import TransactionHistory from './components/TransactionHistory';
+import Settings from './components/Settings'; // Nuovo import
+import Vacanze from './components/Vacanze';
+import Abbonamenti from './components/Abbonamenti';
+import Obiettivi from './components/Obiettivi';
+import Trofei from './components/Trofei';
+import { Wallet, LogOut, LayoutDashboard, Plus, PieChart, Landmark, List, Settings as SettingsIcon, Palmtree, Repeat, Target, Award } from 'lucide-react';
+
+export default function App() {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [transactions, setTransactions] = useState([]);
+  const [settings, setSettings] = useState(null); // Stato per le impostazioni
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [isAddOpen, setIsAddOpen] = useState(false);
+  const updateSW = registerSW({
+  onNeedRefresh() {
+    if (confirm('Nuovo contenuto disponibile. Vuoi aggiornare?')) {
+      updateSW(true)
+    }
+  },
+  onOfflineReady() {
+    console.log('App pronta per l\'uso offline!')
+  },
+})
+
+  // 1. Gestione Autenticazione
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      setLoading(false);
+    });
+    return unsubscribe;
+  }, []);
+
+  // 2. Fetch Transazioni e Impostazioni
+  useEffect(() => {
+    if (user) {
+      // Fetch Transazioni
+      const q = query(collection(db, "transactions"), where("userId", "==", user.uid), orderBy("date", "desc"));
+      const unsubTrans = onSnapshot(q, (snapshot) => {
+        setTransactions(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+      });
+
+      // Fetch Impostazioni Utente
+      const unsubSettings = onSnapshot(doc(db, "settings", user.uid), (docSnap) => {
+        if (docSnap.exists()) {
+          setSettings(docSnap.data());
+        }
+      });
+
+      return () => {
+        unsubTrans();
+        unsubSettings();
+      };
+    }
+  }, [user]);
+
+  if (loading) return <div className="h-screen flex items-center justify-center font-medium">Caricamento in corso...</div>;
+  if (!user) return <LoginScreen />;
+
+  return (
+    <div className="min-h-screen bg-gray-50 pb-24 md:pb-0 md:pl-64 transition-colors duration-300">
+      
+      {/* --- SIDEBAR (Desktop) / BOTTOMBAR (Mobile) --- */}
+      <nav className="fixed bottom-0 left-0 w-full bg-white border-t flex justify-around p-3 md:top-0 md:left-0 md:w-64 md:h-full md:flex-col md:justify-start md:border-t-0 md:border-r z-50">
+        <div className="hidden md:flex p-8 text-2xl font-black text-slate-900 items-center gap-2">
+          <Wallet className="text-blue-600" size={32} /> MyWealth
+        </div>
+        
+        <div className="flex md:flex-col gap-4 w-full px-4 overflow-y-auto">
+          <NavItem 
+            icon={LayoutDashboard} 
+            label="Dashboard" 
+            active={activeTab === 'dashboard'} 
+            onClick={() => setActiveTab('dashboard')} 
+          />
+          <NavItem 
+            icon={List} 
+            label="Movimenti" 
+            active={activeTab === 'list'} 
+            onClick={() => setActiveTab('list')} 
+          /> 
+          <NavItem
+  icon={Palmtree}
+  label="Vacanze"
+  active={activeTab === 'vacanze'}
+  onClick={() => setActiveTab('vacanze')}
+/>
+          <NavItem 
+            icon={PieChart} 
+            label="Analisi" 
+            active={activeTab === 'stats'} 
+            onClick={() => setActiveTab('stats')} 
+          />
+          <NavItem
+  icon={Repeat}
+  label="Fissi"
+  active={activeTab === 'abbonamenti'}
+  onClick={() => setActiveTab('abbonamenti')}
+/>
+<NavItem
+  icon={Target}
+  label="Obiettivi"
+  active={activeTab === 'obiettivi'}
+  onClick={() => setActiveTab('obiettivi')}
+/>
+<NavItem
+  icon={Award}
+  label="Trofei"
+  active={activeTab === 'trofei'}
+  onClick={() => setActiveTab('trofei')}
+/>
+          <NavItem 
+            icon={Landmark} 
+            label="Patrimonio" 
+            active={activeTab === 'patrimonio'} 
+            onClick={() => setActiveTab('patrimonio')} 
+          />
+          <NavItem 
+            icon={SettingsIcon} 
+            label="Impostazioni" 
+            active={activeTab === 'settings'} 
+            onClick={() => setActiveTab('settings')} 
+          />
+        </div>
+
+        <button 
+          onClick={() => signOut(auth)} 
+          className="hidden md:flex items-center gap-2 p-4 mt-auto text-red-500 hover:bg-red-50 rounded-xl transition font-bold"
+        >
+          <LogOut size={20} /> Logout
+        </button>
+      </nav>
+
+      {/* --- FLOATING ACTION BUTTON (FAB) --- */}
+      {activeTab === 'dashboard' && (
+        <div 
+          className={`fixed bottom-24 right-6 md:bottom-10 md:right-10 animate-in fade-in zoom-in duration-300 transition-all ${
+            isAddOpen 
+            ? 'z-40 scale-90 opacity-0 pointer-events-none' 
+            : 'z-[60] scale-100 opacity-100'
+          }`}
+        >
+          <Button 
+            onClick={() => setIsAddOpen(true)}
+            className="h-14 px-6 rounded-full bg-blue-600 hover:bg-blue-700 shadow-2xl shadow-blue-400/50 flex items-center gap-2 transition-all active:scale-95 group"
+          >
+            <Plus size={24} className="text-white group-hover:rotate-90 transition-transform duration-300" strokeWidth={3} />
+            <span className="text-white font-bold tracking-tight">Aggiungi</span>
+          </Button>
+        </div>
+      )}
+
+      {/* --- POPUP AGGIUNGI (Dialog) --- */}
+      <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
+        <DialogContent className="sm:max-w-[425px] rounded-[2rem] border-none shadow-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-bold tracking-tight">Nuovo Movimento</DialogTitle>
+            <DialogDescription className="font-medium text-slate-500">
+              Registra una nuova entrata, uscita o un risparmio.
+            </DialogDescription>
+          </DialogHeader>
+          <AddTransaction onComplete={() => setIsAddOpen(false)} />
+        </DialogContent>
+      </Dialog>
+
+      {/* --- CONTENUTO PRINCIPALE --- */}
+      <main className="max-w-4xl mx-auto p-6 md:p-10 space-y-8">
+        
+        {activeTab === 'dashboard' && (
+          <div className="space-y-8 animate-in fade-in duration-500">
+            {/* Passiamo settings alla Dashboard */}
+            <Dashboard transactions={transactions} settings={settings} />
+            <TransactionList transactions={transactions.slice(0, 5)} />
+          </div>
+        )}
+
+        {activeTab === 'list' && <TransactionHistory transactions={transactions} />}
+
+        {activeTab === 'vacanze' && (
+  <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <Vacanze transactions={transactions} />
+  </div>
+)}
+
+        {activeTab === 'patrimonio' && (
+          <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <Patrimonio transactions={transactions} />
+          </div>
+        )}
+
+        {activeTab === 'stats' && (
+          <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <AdvancedAnalytics transactions={transactions} />
+          </div>
+        )}
+{activeTab === 'abbonamenti' && (
+  <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <Abbonamenti />
+  </div>
+)}
+{activeTab === 'obiettivi' && (
+  <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <Obiettivi transactions={transactions} />
+  </div>
+)}
+{activeTab === 'trofei' && (
+  <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <Trofei transactions={transactions} settings={settings} />
+  </div>
+)}
+        {activeTab === 'settings' && (
+          <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <Settings userId={user.uid} />
+          </div>
+        )}
+
+      </main>
+      <Toaster position="top-center" richColors />
+    </div>
+  );
+}
+
+// Componente helper per la navigazione
+function NavItem({ icon: Icon, label, active, onClick }) {
+  return (
+    <button 
+      onClick={onClick} 
+      className={`flex flex-col md:flex-row items-center gap-3 p-4 rounded-2xl transition-all w-full ${
+        active 
+        ? 'bg-slate-900 text-white shadow-lg' 
+        : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+      }`}
+    >
+      <Icon size={22} strokeWidth={active ? 2.5 : 2} />
+      <span className="text-[10px] md:text-sm font-bold uppercase tracking-tight">{label}</span>
+    </button>
+  );
+}
+
+// Schermata di Login
+function LoginScreen() {
+  const [email, setEmail] = useState('');
+  const [pass, setPass] = useState('');
+  
+  const handleLogin = (e) => {
+    e.preventDefault();
+    signInWithEmailAndPassword(auth, email, pass).catch(err => alert("Credenziali errate o errore di connessione."));
+  };
+
+  return (
+    <div className="h-screen flex items-center justify-center p-6 bg-slate-950">
+      <form onSubmit={handleLogin} className="bg-white p-10 rounded-[2.5rem] shadow-2xl w-full max-w-md border border-slate-800/10">
+        <h2 className="text-3xl font-black mb-2 text-slate-900 tracking-tight text-center font-sans">Privato</h2>
+        <p className="text-slate-500 text-center mb-8 font-medium italic">Accedi per gestire le tue finanze</p>
+        
+        <div className="space-y-4">
+          <input 
+            type="email" 
+            placeholder="Email" 
+            className="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl outline-none focus:ring-2 focus:ring-slate-900 transition" 
+            onChange={e => setEmail(e.target.value)} 
+          />
+          <input 
+            type="password" 
+            placeholder="Password" 
+            className="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl outline-none focus:ring-2 focus:ring-slate-900 transition" 
+            onChange={e => setPass(e.target.value)} 
+          />
+          <button className="w-full bg-slate-900 text-white p-4 rounded-2xl font-bold text-lg hover:bg-slate-800 transition-all active:scale-[0.98] mt-4 shadow-xl shadow-slate-900/20">
+            Entra nell'App
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+=== firebase/config.jsx ===
+import { initializeApp } from "firebase/app";
+import { getFirestore } from "firebase/firestore";
+import { getAuth } from "firebase/auth";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDQSsDTNjIqUcklLqAjSHN617_voZzlqXI",
+  authDomain: "mywealthtracker-68a60.firebaseapp.com",
+  projectId: "mywealthtracker-68a60",
+  storageBucket: "mywealthtracker-68a60.firebasestorage.app",
+  messagingSenderId: "1075257523090",
+  appId: "1:1075257523090:web:1bfc3805243432eeb85f4b",
+  measurementId: "G-FH68CDQ8NH"
+};
+
+const app = initializeApp(firebaseConfig);
+export const db = getFirestore(app);
+export const auth = getAuth(app);
+
+=== utils/FinanceMath.jsx ===
+// src/utils/financeMath.js
+
+export const calculateProjections = (currentSavings, monthlyRate, months = 12) => {
+  const projections = [];
+  for (let i = 1; i <= months; i++) {
+    projections.push({
+      month: i,
+      total: currentSavings + (monthlyRate * i),
+      label: `Mese ${i}`
+    });
+  }
+  return projections;
+};
+
+=== components/Dashboard.jsx ===
+import React, { useMemo, useState, useEffect } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+
+import {
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  CartesianGrid,
+} from "recharts";
+import {
+  Zap,
+  Calendar,
+  TrendingDown,
+  TrendingUp,
+  BarChart3,
+  MousePointerClick,
+  CheckCircle2,
+  History,
+  Heart,
+  HelpCircle,
+} from "lucide-react";
+import { getAuth } from "firebase/auth";
+import { collection, query, where, onSnapshot } from "firebase/firestore";
+import { db } from '../firebase/config';
+import { Badge } from "@/components/ui/badge";
+
+export default function Dashboard({ transactions, settings }) {
+  const auth = getAuth();
+  const user = auth.currentUser;
+  const [subscriptions, setSubscriptions] = useState([]);
+
+  // --- ðŸ“… LOGICA TEMPORALE ---
+  const oggi = new Date();
+  const meseCorrente = oggi.getMonth();
+  const annoCorrente = oggi.getFullYear();
+  const ultimoGiornoMese = new Date(
+    oggi.getFullYear(),
+    oggi.getMonth() + 1,
+    0,
+  ).getDate();
+  const giorniRimanenti = ultimoGiornoMese - oggi.getDate() + 1;
+
+  // --- DEFAULT SETTINGS (Fallback se non ancora caricati) ---
+  const config = useMemo(
+    () => ({
+      monthlyBudget: settings?.monthlyBudget || 400,
+      happinessCategories: settings?.happinessCategories || [
+        "shopping",
+        "salute",
+        "regalo",
+        "extra",
+      ],
+      votoSoglie: settings?.votoSoglie || { S: 0, A: 0.8, B: 1.2 },
+    }),
+    [settings],
+  );
+
+  const currentMonthTransactions = useMemo(() => {
+    return transactions.filter((t) => {
+      const d = t.date?.seconds
+        ? new Date(t.date.seconds * 1000)
+        : new Date(t.date);
+      // Filtro per mese/anno e per sicurezza verifichiamo l'userId se Firestore non l'ha giÃ  fatto
+      return (
+        d.getMonth() === meseCorrente &&
+        d.getFullYear() === annoCorrente &&
+        t.userId === user?.uid
+      );
+    });
+  }, [transactions, user, meseCorrente, annoCorrente]);
+
+  // --- ðŸ§® LOGICA DI COMPENSAZIONE (NETTING) ---
+  const {
+    saldoTotale,
+    totalExpensesMonth,
+    totalGrossExpensesMonth,
+    expensesDataMonth,
+    allExps,
+    allIncs
+  } = useMemo(() => {
+    // 1. Calcolo Saldo di Sempre (Tutte le transazioni dell'utente)
+    const allExps = transactions.filter(
+      (t) => t.type === "expense" && t.userId === user?.uid,
+    );
+    const allIncs = transactions.filter(
+      (t) => t.type === "income" && t.userId === user?.uid,
+    );
+    const sumAllExps = allExps.reduce((acc, curr) => acc + curr.amount, 0);
+    const sumAllIncs = allIncs.reduce((acc, curr) => acc + curr.amount, 0);
+
+    // 2. Calcolo Mensile (Solo mese corrente per il budget)
+    const monthExps = currentMonthTransactions.filter(
+      (t) => t.type === "expense",
+    );
+    const monthIncs = currentMonthTransactions.filter(
+      (t) => t.type === "income",
+    );
+    const sumMonthExps = monthExps.reduce((acc, curr) => acc + curr.amount, 0);
+    const sumMonthIncs = monthIncs.reduce((acc, curr) => acc + curr.amount, 0);
+
+    return {
+      saldoTotale: sumAllIncs - sumAllExps, // Entrate Totali - Uscite Totali
+      totalExpensesMonth: sumMonthExps - sumMonthIncs, // Netto mensile
+      totalGrossExpensesMonth: sumMonthExps, // Uscite lorde del mese (per la barra progress)
+      expensesDataMonth: monthExps,
+      allExps: sumAllExps,
+      allIncs: sumAllIncs,
+    };
+  }, [transactions, currentMonthTransactions, user]);
+
+  // --- ðŸŽ¯ CONFIGURAZIONE BUDGET DINAMICA ---
+  const totalMonthlyImpact = subscriptions.reduce((acc, sub) => {
+  return acc + (sub.cycle === 'annuale' ? sub.amount / 12 : sub.amount);
+}, 0);
+
+const monthlyBudget = config.monthlyBudget - totalMonthlyImpact;
+  const budgetRimanente = monthlyBudget - totalExpensesMonth;
+  const budgetGiornalieroSostenibile = (
+    budgetRimanente / giorniRimanenti
+  ).toFixed(2);
+  const progressPercent = Math.max(
+    0,
+    Math.min((totalGrossExpensesMonth / monthlyBudget) * 100, 100),
+  );
+
+  // --- â­ WIDGET: VOTO GIORNATA (DINAMICO) ---
+  const valutazioneOggi = useMemo(() => {
+    const spesaNettaOggi = transactions
+      .filter(
+        (t) =>
+          new Date(t.date?.seconds * 1000).toDateString() ===
+          oggi.toDateString(),
+      )
+      .reduce(
+        (acc, t) => (t.type === "expense" ? acc + t.amount : acc - t.amount),
+        0,
+      );
+
+    const mediaIdeale = monthlyBudget / 30;
+
+    if (spesaNettaOggi <= config.votoSoglie.S)
+      return {
+        voto: "S",
+        label: "ECCELLENTE",
+        color: "text-emerald-500",
+        bg: "bg-emerald-50",
+        desc: "Sei in attivo o non hai speso!",
+      };
+    if (spesaNettaOggi <= mediaIdeale * config.votoSoglie.A)
+      return {
+        voto: "A",
+        label: "OTTIMO",
+        color: "text-emerald-600",
+        bg: "bg-emerald-50",
+        desc: "Sotto la media ideale.",
+      };
+    if (spesaNettaOggi <= mediaIdeale * config.votoSoglie.B)
+      return {
+        voto: "B",
+        label: "BUONO",
+        color: "text-blue-600",
+        bg: "bg-blue-50",
+        desc: "Ritmo rispettato.",
+      };
+    return {
+      voto: "C",
+      label: "ATTENZIONE",
+      color: "text-rose-600",
+      bg: "bg-rose-50",
+      desc: "Oggi hai sforato la media.",
+    };
+  }, [transactions, monthlyBudget, config]);
+
+  // --- ðŸ“ˆ DATI PER GRAFICO (10 GIORNI - NETTI) ---
+  const chartData = useMemo(() => {
+    const giorni = {};
+    for (let i = 9; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(oggi.getDate() - i);
+      giorni[
+        d.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })
+      ] = 0;
+    }
+    transactions.forEach((t) => {
+      const dataStr = new Date(t.date?.seconds * 1000).toLocaleDateString(
+        "it-IT",
+        { day: "2-digit", month: "2-digit" },
+      );
+      if (giorni[dataStr] !== undefined) {
+        giorni[dataStr] += t.type === "expense" ? t.amount : -t.amount;
+      }
+    });
+    return Object.keys(giorni).map((key) => ({
+      data: key,
+      importo: giorni[key],
+    }));
+  }, [transactions]);
+
+  // --- â¤ï¸ INDICE FELICITÃ€ (DINAMICO) ---
+  const indiceFelicita = useMemo(() => {
+    // Se non ho speso nulla in totale (lordo), la felicitÃ  Ã¨ 0
+    if (totalGrossExpensesMonth <= 0) return 0;
+
+    const spesaPassioni = expensesDataMonth.reduce((acc, t) => {
+      // Pulizia categoria della transazione (rimuove emoji e spazi)
+      const cleanCat = t.category
+        ? t.category
+            .toLowerCase()
+            .replace(/[^\w\s]/gi, "")
+            .trim()
+        : "";
+
+      if (config.happinessCategories.includes(cleanCat)) {
+        return acc + t.amount;
+      }
+      return acc;
+    }, 0);
+
+    // Rapporto tra spesa passioni e spesa totale lorda
+    const percentuale = (spesaPassioni / totalGrossExpensesMonth) * 100;
+
+    return Math.min(percentuale, 100).toFixed(0);
+  }, [expensesDataMonth, totalGrossExpensesMonth, config]);
+
+  // --- ðŸ… NO SPEND DAYS & FREQUENZA ---
+  const statsAbitudini = useMemo(() => {
+    const giorniConSpese = new Set(
+      expensesDataMonth.map((t) =>
+        new Date(t.date?.seconds * 1000).toDateString(),
+      ),
+    ).size;
+    return {
+      noSpendDays: oggi.getDate() - giorniConSpese,
+      frequenza: expensesDataMonth.length,
+    };
+  }, [expensesDataMonth]);
+
+  const suggerimenti = useMemo(() => {
+    const frequenti = ["cibo", "trasporti"];
+    return expensesDataMonth
+      .filter((t) => frequenti.includes(t.category))
+      .slice(0, 1);
+  }, [expensesDataMonth]);
+
+  useEffect(() => {
+  if (!user) return;
+  const q = query(collection(db, "subscriptions"), where("userId", "==", user.uid));
+  const unsubscribe = onSnapshot(q, (snapshot) => {
+    setSubscriptions(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+  });
+  return unsubscribe;
+}, [user]);
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-500 pb-10">
+      {/* ðŸ¦ HEADER: SALDO & BUDGET */}
+      {/* ðŸ¦ HEADER: SALDO ALL-TIME & BUDGET MENSILE */}
+      <div className="space-y-4">
+        <Card className="border-none shadow-2xl bg-slate-900 text-white rounded-[2.5rem] overflow-hidden relative p-8">
+          <div className="absolute top-0 right-0 p-8 opacity-10">
+            <BarChart3 size={120} />
+          </div>
+
+          <div className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-6">
+            {/* SEZIONE 1: SALDO DI SEMPRE (ALL-TIME) */}
+            <div>
+              <p className="text-slate-400 text-[10px] font-black uppercase tracking-[0.2em] mb-2">
+                Saldo Totale
+              </p>
+              <div className="flex items-baseline gap-2">
+                <span
+                  className={`text-6xl font-black tracking-tighter ${saldoTotale >= 0 ? "text-emerald-400" : "text-rose-400"}`}
+                >
+                  â‚¬{saldoTotale.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+
+            {/* SEZIONE 2: STATS VELOCI DEL MESE */}
+            <div className="flex gap-6 border-l border-slate-800 pl-6">
+              <div>
+                <p className="text-slate-500 text-[8px] font-black uppercase mb-1">
+                  Uscite {oggi.toLocaleDateString("it-IT", { month: "short" })}
+                </p>
+                <p className="text-red-400 font-black text-lg">-â‚¬{allExps.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+</div>
+<div>
+<p className="text-slate-500 text-[8px] font-black uppercase mb-1">
+  Entrate Periodo
+</p>
+<p className="text-green-400 font-black text-lg">+â‚¬{allIncs.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+              </div>
+            </div>
+          </div>
+
+          {/* SEZIONE 3: BARRA PROGRESSO (SOLO MENSILE) */}
+          <div className="mt-10 pt-6 border-t border-slate-800/50">
+            <div className="flex justify-between items-end mb-3">
+              <div>
+                <p className="text-slate-400 text-[9px] font-black uppercase tracking-widest mb-1">
+                  Disciplina Mensile
+                </p>
+                <p className="text-xs font-bold">
+                  â‚¬{totalGrossExpensesMonth.toLocaleString("it-IT")}{" "}
+                  <span className="text-slate-500">spesi su target di</span> â‚¬
+                  {monthlyBudget}
+                </p>
+              </div>
+              <Badge
+                className={`rounded-lg font-black text-[10px] ${progressPercent > 90 ? "bg-rose-500" : "bg-blue-600"}`}
+              >
+                {progressPercent.toFixed(0)}% UTILIZZATO
+              </Badge>
+            </div>
+
+            <Progress
+              value={progressPercent}
+              className="h-2 bg-slate-800 indicator-blue"
+            />
+            <style
+              dangerouslySetInnerHTML={{
+                __html: `.indicator-blue > div { background-color: ${progressPercent > 90 ? "#ef4444" : "#3b82f6"} !important; transition: all 0.5s ease; }`,
+              }}
+            />
+          </div>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {/* ðŸ“ˆ GRAFICO A LINEE */}
+        <Card className="md:col-span-2 border-none shadow-lg bg-white rounded-[2rem] overflow-hidden">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-slate-400 text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
+              <History size={14} className="text-blue-500" /> Trend Netto ultimi
+              10 giorni
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="h-48 pt-4">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={chartData}>
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  vertical={false}
+                  stroke="#f1f5f9"
+                />
+                <XAxis
+                  dataKey="data"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fontSize: 10, fontWeight: 700, fill: "#94a3b8" }}
+                  dy={10}
+                />
+                <YAxis hide domain={["auto", "auto"]} />
+                <Tooltip
+                  contentStyle={{
+                    borderRadius: "16px",
+                    border: "none",
+                    boxShadow: "0 10px 15px -3px rgba(0,0,0,0.1)",
+                  }}
+                />
+                <Line
+                  type="monotone"
+                  dataKey="importo"
+                  stroke="#3b82f6"
+                  strokeWidth={4}
+                  dot={{
+                    r: 4,
+                    fill: "#3b82f6",
+                    strokeWidth: 2,
+                    stroke: "#fff",
+                  }}
+                  activeDot={{ r: 6 }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+
+        {/* â­ WIDGET: VOTO GIORNATA */}
+        <Card
+          className={`border-none shadow-lg rounded-[2rem] flex flex-col items-center justify-center p-6 text-center ${valutazioneOggi.bg}`}
+        >
+          <div
+            className={`w-16 h-16 rounded-full flex items-center justify-center text-3xl font-black mb-3 ${valutazioneOggi.color} bg-white shadow-sm`}
+          >
+            {valutazioneOggi.voto}
+          </div>
+          <h4
+            className={`font-black text-xs uppercase tracking-widest ${valutazioneOggi.color}`}
+          >
+            {valutazioneOggi.label}
+          </h4>
+          <p className="text-slate-500 text-[11px] font-medium mt-2 leading-tight">
+            {valutazioneOggi.desc}
+          </p>
+        </Card>
+      </div>
+
+      {/* ðŸ… ROW DI STATISTICHE VELOCI */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <QuickStat
+          label="No Spend Days"
+          value={statsAbitudini.noSpendDays}
+          icon={CheckCircle2}
+          color="text-emerald-500"
+          sub="Giorni di controllo"
+        />
+        <QuickStat
+          label="Frequenza"
+          value={statsAbitudini.frequenza}
+          icon={MousePointerClick}
+          color="text-blue-500"
+          sub="Transazioni totali"
+        />
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        {/* â¤ï¸ INDICE FELICITÃ€ */}
+        <Card className="border-none shadow-lg rounded-[2rem] bg-pink-50/50 p-6 border border-pink-100 flex flex-col justify-center">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="p-2 bg-white rounded-xl shadow-sm">
+              <Heart className="text-pink-500" size={20} />
+            </div>
+            <p className="text-[10px] font-black text-pink-900 uppercase tracking-widest">
+              QualitÃ  Spesa
+            </p>
+          </div>
+          <div className="text-4xl font-black text-pink-600">
+            {indiceFelicita}%
+          </div>
+          <p className="text-[11px] text-pink-700/70 font-medium mt-2 leading-tight uppercase italic">
+            del budget Ã¨ andato in ciÃ² che ami.
+          </p>
+        </Card>
+
+        {/* â“ DIMENTICATO QUALCOSA? */}
+        <Card className="border-none shadow-lg rounded-[2rem] bg-slate-50 p-6 border border-slate-200">
+          <div className="flex items-center gap-3 mb-4">
+            <div className="p-2 bg-white rounded-xl shadow-sm">
+              <HelpCircle className="text-slate-600" size={20} />
+            </div>
+            <p className="text-[10px] font-black text-slate-900 uppercase tracking-widest">
+              Dimenticato?
+            </p>
+          </div>
+          <p className="text-xs text-slate-500 font-medium leading-relaxed">
+            Hai inserito i rimborsi o i micro-acquisti di oggi?
+          </p>
+          {suggerimenti.length > 0 && (
+            <div className="mt-4 p-2 bg-white rounded-lg text-[10px] font-bold text-slate-400 uppercase tracking-tighter text-center border border-dashed border-slate-300">
+              Esempio: {suggerimenti[0].label}
+            </div>
+          )}
+        </Card>
+
+        {/* âš¡ RITMO GIORNALIERO */}
+        <Card className="border-none shadow-lg rounded-[2rem] bg-yellow-50 p-6 border border-yellow-100 flex flex-col justify-center">
+          <div className="flex items-center gap-3 mb-2">
+            <Zap className="text-yellow-600" size={20} />
+            <p className="text-[10px] font-black text-yellow-900 uppercase tracking-widest text-center">
+              Ritmo Giornaliero
+            </p>
+          </div>
+          <div className="text-3xl font-black text-yellow-700">
+            â‚¬{budgetGiornalieroSostenibile}
+          </div>
+          <p className="text-[10px] text-yellow-800/60 font-bold uppercase mt-1 tracking-tighter">
+            Sostenibile per {giorniRimanenti} gg
+          </p>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function QuickStat({ label, value, icon: Icon, color, sub }) {
+  return (
+    <Card className="border-none shadow-md rounded-[1.5rem] bg-white flex items-center p-4 gap-4 border border-slate-50">
+      <div className={`p-3 rounded-2xl bg-slate-50 ${color}`}>
+        <Icon size={20} />
+      </div>
+      <div>
+        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">
+          {label}
+        </p>
+        <p className="text-lg font-black text-slate-900">{value}</p>
+        <p className="text-[8px] text-slate-400 font-bold uppercase tracking-tighter">
+          {sub}
+        </p>
+      </div>
+    </Card>
+  );
+}
+
+
+=== components/AddTransaction.jsx ===
+import React, { useState, useEffect } from 'react';
+import { db } from '../firebase/config';
+import { collection, addDoc, Timestamp, updateDoc, doc } from 'firebase/firestore';
+import { 
+  Utensils, Home, Car, ShoppingBag, Heart, 
+  Gift, RefreshCcw, Coffee, Ticket, HelpCircle, Banknote
+} from 'lucide-react';
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { getAuth } from 'firebase/auth';
+
+const categoriesData = {
+  expense: [
+    { id: 'casa', label: 'Casa', icon: Home, color: 'text-blue-500' },
+    { id: 'cibo', label: 'Cibo/Bar', icon: Coffee, color: 'text-orange-500' },
+    { id: 'trasporti', label: 'Trasporti', icon: Car, color: 'text-gray-400' },
+    { id: 'shopping', label: 'Shopping', icon: ShoppingBag, color: 'text-pink-500' },
+    { id: 'svago', label: 'Svago', icon: Ticket, color: 'text-purple-500' },
+    { id: 'salute', label: 'Salute', icon: Heart, color: 'text-red-500' },
+    { id: 'altro', label: 'Altro', icon: HelpCircle, color: 'text-amber-500' },
+  ],
+  income: [
+    { id: 'stipendio', label: 'Stipendio', icon: Banknote, color: 'text-orange-500' },
+    { id: 'rimborso', label: 'Rimborso', icon: RefreshCcw, color: 'text-blue-500' },
+    { id: 'regalo', label: 'Regalo', icon: Gift, color: 'text-emerald-500' },
+    { id: 'altro', label: 'Altro', icon: HelpCircle, color: 'text-amber-500' },
+  ]
+};
+
+export default function AddTransaction({ onComplete, vacationId, editData })  {
+  const [type, setType] = useState('expense');
+  const [amount, setAmount] = useState('');
+  const [label, setLabel] = useState('');
+  const [cat, setCat] = useState('cibo');
+  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [loading, setLoading] = useState(false);
+  const auth = getAuth();
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const user = auth.currentUser; // <--- RECUPERA UTENTE LOGGATO
+
+    if (!amount || !label || !user) {
+      if (!user) console.error("Devi essere loggato per aggiungere dati.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const selectedDate = new Date(date);
+      const oraCorrente = new Date();
+      selectedDate.setHours(oraCorrente.getHours(), oraCorrente.getMinutes());
+
+      const transactionData = {
+        amount: parseFloat(amount),
+        label: label,
+        category: cat,
+        date: Timestamp.fromDate(selectedDate),
+        type: type,
+        userId: user.uid
+      };
+
+      // Se il componente riceve l'ID di una vacanza, lo aggiunge al salvataggio
+      if (vacationId) {
+        transactionData.vacationId = vacationId;
+      }
+
+      if (editData) {
+      // Se c'Ã¨ editData, aggiorna il documento esistente
+      await updateDoc(doc(db, "transactions", editData.id), transactionData);
+    } else {
+      // Altrimenti crea un nuovo documento
+      if (vacationId) transactionData.vacationId = vacationId;
+      await addDoc(collection(db, "transactions"), transactionData);
+    }
+
+      if (onComplete) onComplete();
+      
+      // Reset campi dopo successo
+      setAmount('');
+      setLabel('');
+    } catch (error) {
+      console.error("Errore durante il salvataggio:", error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (editData) {
+      setType(editData.type || 'expense');
+      setAmount(editData.amount || '');
+      setLabel(editData.label || '');
+      setCat(editData.category || 'cibo');
+
+      if (editData.date) {
+        const d = editData.date.seconds ? new Date(editData.date.seconds * 1000) : new Date(editData.date);
+        setDate(d.toISOString().split('T')[0]);
+      }
+    }
+  }, [editData]);
+
+  return (
+    <Card className="border-none shadow-none bg-transparent w-full">
+      <CardContent className="p-0 space-y-4 w-full">
+        
+        {/* ðŸ”„ SWITCH TIPO */}
+        <div className="flex bg-slate-100 p-1 rounded-xl w-full">
+          {['expense', 'income'].map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => { setType(t); setCat(t === 'expense' ? 'cibo' : 'rimborso'); }}
+              className={`flex-1 py-2 text-[10px] font-black rounded-lg transition-all ${
+                type === t ? 'bg-white shadow-sm text-slate-900' : 'text-slate-400'
+              }`}
+            >
+              {t === 'expense' ? 'USCITA' : 'ENTRATA'}
+            </button>
+          ))}
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4 w-full">
+          {/* GRID DATA E IMPORTO */}
+          <div className="flex gap-3 w-full">
+            <div className="w-1/2">
+              <Label className="text-[9px] font-black uppercase text-slate-400 mb-1 block">Data</Label>
+              <Input 
+                type="date" 
+                className="bg-slate-50 border-none h-10 text-xs font-bold rounded-xl w-full"
+                value={date} 
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </div>
+            <div className="w-1/2">
+              <Label className="text-[9px] font-black uppercase text-slate-400 mb-1 block">Importo</Label>
+              <div className="relative w-full">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 font-black text-slate-300 text-xs">â‚¬</span>
+                <Input 
+                  type="number" step="0.01" placeholder="0.00" 
+                  className="pl-7 text-sm font-black bg-slate-50 border-none h-10 rounded-xl w-full"
+                  value={amount} onChange={(e) => setAmount(e.target.value)}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* DESCRIZIONE */}
+          <div className="w-full">
+            <Label className="text-[9px] font-black uppercase text-slate-400 mb-1 block">Descrizione</Label>
+            <Input 
+              placeholder="Causale" 
+              className="bg-slate-50 border-none h-10 font-bold rounded-xl text-xs w-full"
+              value={label} onChange={(e) => setLabel(e.target.value)}
+            />
+          </div>
+
+          {/* CATEGORIE: GRID A 4 COLONNE (DUE RIGHE) */}
+          <div className="w-full">
+            <Label className="text-[9px] font-black uppercase text-slate-400 mb-1 block">Categoria</Label>
+            <div className="grid grid-cols-4 gap-2">
+              {categoriesData[type].map((item) => (
+                <button
+                  key={item.id} 
+                  type="button" 
+                  onClick={() => setCat(item.id)}
+                  className={`flex flex-col items-center justify-center py-2 px-1 rounded-xl border-2 transition-all h-[55px] ${
+                    cat === item.id 
+                    ? 'bg-slate-900 border-slate-900 text-white shadow-md' 
+                    : 'bg-white border-slate-100 text-slate-400'
+                  }`}
+                >
+                  <item.icon size={16} className={cat === item.id ? 'text-white' : item.color} />
+                  <span className="text-[8px] font-black uppercase mt-0.5 leading-none text-center">{item.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* BOTTONE CONFERMA */}
+          <button 
+            type="submit" 
+            disabled={loading} 
+            className="w-full h-12 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-[10px] tracking-widest shadow-lg mt-1 transition-all active:scale-95 disabled:opacity-50"
+          >
+            {loading ? "ELABORAZIONE..." : "CONFERMA MOVIMENTO"}
+          </button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+=== components/TransactionHistory.jsx ===
+import React, { useState, useMemo, useEffect } from "react";
+import { db } from "../firebase/config";
+import {
+  collection,
+  query,
+  where,
+  onSnapshot,
+  doc,
+  deleteDoc,
+} from "firebase/firestore";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Calendar } from "@/components/ui/calendar";
+import { format } from "date-fns";
+import { it } from "date-fns/locale";
+import {
+  Search,
+  Calendar as CalendarIcon,
+  X,
+  ChevronDown,
+  Palmtree,
+  Trash2,
+  Edit2,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { getAuth } from "firebase/auth";
+
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import AddTransaction from "./AddTransaction";
+
+export default function TransactionHistory({ transactions }) {
+  const [search, setSearch] = useState("");
+  const [filterCategory, setFilterCategory] = useState("all");
+  const [filterType, setFilterType] = useState("all");
+  const [filterMonth, setFilterMonth] = useState("all");
+  const [filterVacation, setFilterVacation] = useState("all"); // Nuovo stato filtro vacanze
+  const [date, setDate] = useState(null);
+  const [sortConfig, setSortConfig] = useState("date-desc");
+  const [vacations, setVacations] = useState([]); // Stato per salvare la lista delle vacanze
+
+  const auth = getAuth();
+  const user = auth.currentUser;
+
+  const [editingTransaction, setEditingTransaction] = useState(null);
+
+  const handleDelete = async (id) => {
+    if (
+      window.confirm(
+        "Vuoi davvero eliminare questo movimento? L'azione Ã¨ irreversibile.",
+      )
+    ) {
+      await deleteDoc(doc(db, "transactions", id));
+    }
+  };
+
+  // Caricamento dinamico delle vacanze
+  useEffect(() => {
+    if (!user) return;
+    const q = query(
+      collection(db, "vacations"),
+      where("userId", "==", user.uid),
+    );
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setVacations(snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+    });
+    return unsubscribe;
+  }, [user]);
+
+  // Logica Filtri
+  const filteredTransactions = useMemo(() => {
+    return transactions
+      .filter((t) => {
+        if (t.userId !== user?.uid) return false;
+        const tDate = t.date?.seconds
+          ? new Date(t.date.seconds * 1000)
+          : new Date(t.date);
+        const matchesSearch = t.label
+          .toLowerCase()
+          .includes(search.toLowerCase());
+        const matchesCategory =
+          filterCategory === "all" || t.category === filterCategory;
+        const matchesType = filterType === "all" || t.type === filterType;
+        // Controllo sul nuovo filtro vacanza
+        const matchesVacation =
+          filterVacation === "all" || t.vacationId === filterVacation;
+
+        let matchesDate = true;
+        if (date) {
+          matchesDate = tDate.toDateString() === date.toDateString();
+        } else if (filterMonth !== "all") {
+          const monthYear = `${tDate.getMonth()}-${tDate.getFullYear()}`;
+          matchesDate = monthYear === filterMonth;
+        }
+
+        return (
+          matchesSearch &&
+          matchesCategory &&
+          matchesType &&
+          matchesDate &&
+          matchesVacation
+        );
+      })
+      .sort((a, b) => {
+        const dateA = a.date?.seconds || new Date(a.date).getTime() / 1000;
+        const dateB = b.date?.seconds || new Date(b.date).getTime() / 1000;
+        if (sortConfig === "date-asc") return dateA - dateB;
+        if (sortConfig === "date-desc") return dateB - dateA;
+        if (sortConfig === "amount-desc") return b.amount - a.amount;
+        if (sortConfig === "amount-asc") return a.amount - b.amount;
+        return 0;
+      });
+  }, [
+    transactions,
+    search,
+    filterCategory,
+    filterType,
+    filterMonth,
+    date,
+    sortConfig,
+    filterVacation,
+  ]);
+
+  const availableMonths = useMemo(() => {
+    const months = transactions
+      .filter((t) => t.userId === user?.uid)
+      .map((t) => {
+        const d = t.date?.seconds
+          ? new Date(t.date.seconds * 1000)
+          : new Date(t.date);
+        return {
+          id: `${d.getMonth()}-${d.getFullYear()}`,
+          label: d.toLocaleDateString("it-IT", {
+            month: "long",
+            year: "numeric",
+          }),
+        };
+      });
+    return Array.from(new Set(months.map((m) => m.id))).map((id) =>
+      months.find((m) => m.id === id),
+    );
+  }, [transactions, user]);
+
+  const resetFilters = () => {
+    setSearch("");
+    setFilterCategory("all");
+    setFilterType("all");
+    setFilterMonth("all");
+    setDate(null);
+    setFilterVacation("all"); // Resetta anche la vacanza
+  };
+
+  return (
+    <div className="w-full animate-in fade-in duration-500 pb-20 px-4">
+      <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
+        <div>
+          <h2 className="text-xl font-black text-slate-900 tracking-tight text-left">
+            Registro Transazioni
+          </h2>
+          <p className="text-slate-500 text-[10px] font-bold uppercase tracking-widest text-left">
+            Storico Movimenti Finanziari
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          {(date ||
+            filterMonth !== "all" ||
+            search !== "" ||
+            filterCategory !== "all" ||
+            filterVacation !== "all") && (
+            <button
+              onClick={resetFilters}
+              className="text-[10px] font-black uppercase text-rose-500 flex items-center gap-1 hover:opacity-70 transition-all"
+            >
+              <X size={12} /> Reset Filtri
+            </button>
+          )}
+          <div className="bg-slate-900 text-white px-3 py-1 rounded-lg font-black text-[10px] uppercase tracking-tighter">
+            {filteredTransactions.length} Movimenti
+          </div>
+        </div>
+      </header>
+
+      {/* --- BARRA FILTRI --- */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2 mb-6 bg-white p-2 rounded-2xl border border-slate-100 shadow-sm">
+        {/* Ricerca */}
+        <div className="relative">
+          <Search
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            size={14}
+          />
+          <Input
+            placeholder="Cerca..."
+            className="pl-9 h-10 text-xs border-none bg-slate-50 rounded-xl font-medium"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+
+        {/* Calendario Popover */}
+        <Popover>
+          <PopoverTrigger asChild>
+            <button
+              className={cn(
+                "flex items-center gap-2 h-10 px-3 rounded-xl text-[10px] font-black uppercase tracking-tight transition-all text-left",
+                date ? "bg-blue-600 text-white" : "bg-slate-50 text-slate-500",
+              )}
+            >
+              <CalendarIcon size={14} />
+              {date ? format(date, "dd MMM yyyy", { locale: it }) : "Giorno"}
+              <ChevronDown size={12} className="ml-auto opacity-50" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            className="w-auto p-0 rounded-2xl border-none shadow-2xl"
+            align="start"
+          >
+            <Calendar
+              mode="single"
+              selected={date}
+              onSelect={(d) => {
+                setDate(d);
+                setFilterMonth("all");
+              }}
+              locale={it}
+              initialFocus
+            />
+          </PopoverContent>
+        </Popover>
+
+        {/* Mese */}
+        <Select
+          value={filterMonth}
+          onValueChange={(v) => {
+            setFilterMonth(v);
+            setDate(null);
+          }}
+        >
+          <SelectTrigger className="h-10 text-[10px] font-black uppercase border-none bg-slate-50 rounded-xl">
+            <SelectValue placeholder="Mese" />
+          </SelectTrigger>
+          <SelectContent className="rounded-xl border-none shadow-2xl">
+            <SelectItem value="all" className="text-xs font-bold">
+              Tutti i mesi
+            </SelectItem>
+            {availableMonths.map((m) => (
+              <SelectItem
+                key={m.id}
+                value={m.id}
+                className="text-xs font-bold capitalize"
+              >
+                {m.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        {/* Vacanza */}
+        <Select value={filterVacation} onValueChange={setFilterVacation}>
+          <SelectTrigger className="h-10 text-[10px] font-black uppercase border-none bg-emerald-50 text-emerald-700 rounded-xl">
+            <SelectValue placeholder="Vacanza" />
+          </SelectTrigger>
+          <SelectContent className="rounded-xl border-none shadow-2xl">
+            <SelectItem value="all" className="text-xs font-bold">
+              Tutte (Standard)
+            </SelectItem>
+            {vacations.map((v) => (
+              <SelectItem
+                key={v.id}
+                value={v.id}
+                className="text-xs font-bold capitalize"
+              >
+                {v.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        {/* Tipo */}
+        <Select value={filterType} onValueChange={setFilterType}>
+          <SelectTrigger className="h-10 text-[10px] font-black uppercase border-none bg-slate-50 rounded-xl">
+            <SelectValue placeholder="Tipo" />
+          </SelectTrigger>
+          <SelectContent className="rounded-xl border-none shadow-2xl">
+            <SelectItem value="all" className="text-xs font-bold">
+              Tutti i tipi
+            </SelectItem>
+            <SelectItem value="expense" className="text-xs font-bold">
+              Uscite
+            </SelectItem>
+            <SelectItem value="income" className="text-xs font-bold">
+              Entrate
+            </SelectItem>
+          </SelectContent>
+        </Select>
+
+        {/* Categoria */}
+        <Select value={filterCategory} onValueChange={setFilterCategory}>
+          <SelectTrigger className="h-10 text-[10px] font-black uppercase border-none bg-slate-50 rounded-xl">
+            <SelectValue placeholder="Categoria" />
+          </SelectTrigger>
+          <SelectContent className="rounded-xl border-none shadow-2xl">
+            <SelectItem value="all" className="text-xs font-bold">
+              Tutte
+            </SelectItem>
+            {[
+              "casa",
+              "cibo",
+              "trasporti",
+              "shopping",
+              "svago",
+              "salute",
+              "extra",
+              "rimborso",
+              "regalo",
+              "altro",
+            ].map((c) => (
+              <SelectItem
+                key={c}
+                value={c}
+                className="text-xs font-bold capitalize"
+              >
+                {c}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        {/* Ordinamento */}
+        <Select value={sortConfig} onValueChange={setSortConfig}>
+          <SelectTrigger className="h-10 text-[10px] font-black uppercase border-none bg-slate-900 text-white rounded-xl shadow-lg shadow-slate-200">
+            <SelectValue placeholder="Ordina" />
+          </SelectTrigger>
+          <SelectContent className="rounded-xl border-none shadow-2xl">
+            <SelectItem value="date-desc" className="text-xs font-bold">
+              PiÃ¹ Recenti
+            </SelectItem>
+            <SelectItem value="date-asc" className="text-xs font-bold">
+              Meno Recenti
+            </SelectItem>
+            <SelectItem value="amount-desc" className="text-xs font-bold">
+              Importo â¬†
+            </SelectItem>
+            <SelectItem value="amount-asc" className="text-xs font-bold">
+              Importo â¬‡
+            </SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      {/* --- TABELLA --- */}
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+        <Table>
+          <TableHeader className="bg-slate-50/50">
+            <TableRow className="h-10 border-none">
+              <TableHead className="text-[9px] font-black uppercase text-slate-400 pl-6 w-[140px]">
+                Data
+              </TableHead>
+              <TableHead className="text-[9px] font-black uppercase text-slate-400">
+                Descrizione
+              </TableHead>
+              <TableHead className="text-[9px] font-black uppercase text-slate-400">
+                Categoria
+              </TableHead>
+              <TableHead className="text-right text-[9px] font-black uppercase text-slate-400 pr-6 w-[120px]">
+                Importo
+              </TableHead>
+              <TableHead className="w-[80px]"></TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {filteredTransactions.map((t) => (
+              <TableRow
+                key={t.id}
+                className="hover:bg-slate-50/50 border-slate-50 h-11 transition-colors"
+              >
+                <TableCell className="pl-6 text-[10px] font-bold text-slate-400">
+                  {new Date(
+                    t.date?.seconds * 1000 || t.date,
+                  ).toLocaleDateString("it-IT")}
+                </TableCell>
+                <TableCell className="text-xs font-bold text-slate-800 tracking-tight flex items-center">
+                  {t.label}
+                  {t.vacationId && (
+                    <Palmtree
+                      size={12}
+                      className="ml-2 text-emerald-500 flex-shrink-0"
+                      title="Spesa Vacanza"
+                    />
+                  )}
+                </TableCell>
+                <TableCell>
+                  <Badge
+                    variant="secondary"
+                    className="text-[8px] font-black uppercase bg-slate-100 text-slate-400 border-none px-2 py-0.5 rounded-md"
+                  >
+                    {t.category}
+                  </Badge>
+                </TableCell>
+                <TableCell
+                  className={`text-right pr-6 text-xs font-black ${t.type === "income" ? "text-emerald-500" : "text-slate-900"}`}
+                >
+                  {t.type === "income" ? "+" : "-"} â‚¬{" "}
+                  {t.amount.toLocaleString("it-IT", {
+                    minimumFractionDigits: 2,
+                  })}
+                </TableCell>
+                <TableCell className="text-right flex justify-end gap-1 pr-6">
+                  <button
+                    onClick={() => setEditingTransaction(t)}
+                    className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                  >
+                    <Edit2 size={16} />
+                  </button>
+                  <button
+                    onClick={() => handleDelete(t.id)}
+                    className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      <Dialog
+        open={!!editingTransaction}
+        onOpenChange={(open) => !open && setEditingTransaction(null)}
+      >
+        <DialogContent className="sm:max-w-[425px] rounded-[2rem] border-none shadow-2xl bg-white">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-bold tracking-tight">
+              Modifica Movimento
+            </DialogTitle>
+          </DialogHeader>
+          {editingTransaction && (
+            <AddTransaction
+              editData={editingTransaction}
+              onComplete={() => setEditingTransaction(null)}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+
+=== components/TransactionList.jsx ===
+import React from 'react';
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Badge } from "@/components/ui/badge";
+import { Utensils, Home, Car, ShoppingBag, Heart, Wallet, ArrowDownRight, ArrowUpRight } from "lucide-react";
+import { getAuth } from 'firebase/auth';
+
+const categoryConfig = {
+  casa: { icon: Home, color: 'text-blue-500', bg: 'bg-blue-50' },
+  cibo: { icon: Utensils, color: 'text-orange-500', bg: 'bg-orange-50' },
+  trasporti: { icon: Car, color: 'text-slate-500', bg: 'bg-slate-50' },
+  shopping: { icon: ShoppingBag, color: 'text-pink-500', bg: 'bg-pink-50' },
+  salute: { icon: Heart, color: 'text-red-500', bg: 'bg-red-50' },
+  risparmio: { icon: Wallet, color: 'text-emerald-500', bg: 'bg-emerald-50' },
+};
+
+export default function TransactionList({ transactions }) {
+  const auth = getAuth();
+  const user = auth.currentUser;
+  const userTransactions = transactions.filter(t => t.userId === user?.uid);
+  return (
+    <Card className="border-none shadow-lg">
+      <CardHeader className="flex flex-row items-center justify-between">
+        <CardTitle className="text-lg font-bold">Ultimi Movimenti</CardTitle>
+        <Badge variant="outline" className="font-mono">
+          {transactions.length} operazioni
+        </Badge>
+      </CardHeader>
+      <CardContent>
+        <ScrollArea className="h-[450px] pr-4">
+          {transactions.length === 0 ? (
+            <p className="text-center text-muted-foreground py-10">Nessuna transazione registrata.</p>
+          ) : (
+            <div className="space-y-4">
+              {transactions.map((t) => {
+                const config = categoryConfig[t.category] || categoryConfig.casa;
+                const Icon = config.icon;
+                
+                return (
+                  <div key={t.id} className="flex items-center justify-between p-3 rounded-xl hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-100">
+                    <div className="flex items-center gap-4">
+                      <div className={`p-2.5 rounded-full ${config.bg}`}>
+                        <Icon className={config.color} size={20} />
+                      </div>
+                      <div>
+                        <p className="font-semibold text-sm text-slate-900">{t.label}</p>
+                        <p className="text-xs text-slate-500">
+                          {t.date?.seconds 
+                            ? new Date(t.date.seconds * 1000).toLocaleDateString('it-IT', { day: '2-digit', month: 'short' }) 
+                            : 'In attesa...'}
+                        </p>
+                      </div>
+                    </div>
+                    
+                    <div className="text-right">
+                      <div className={`flex items-center justify-end font-bold text-sm ${t.type === 'saving' ? 'text-emerald-600' : 'text-slate-900'}`}>
+                        {t.type === 'saving' ? (
+                          <ArrowUpRight size={14} className="mr-1" />
+                        ) : (
+                          <ArrowDownRight size={14} className="mr-1" />
+                        )}
+                        â‚¬{t.amount.toLocaleString('it-IT', { minimumFractionDigits: 2 })}
+                      </div>
+                      <p className="text-[10px] uppercase tracking-wider font-medium text-slate-400">
+                        {t.category}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </ScrollArea>
+      </CardContent>
+    </Card>
+  );
+}
+
+=== components/AdvancedAnalytics.jsx ===
+import React, { useState, useMemo } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { 
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, 
+  PieChart, Pie, Cell, LineChart, Line, Legend,
+  RadarChart, PolarGrid, PolarAngleAxis, Radar, 
+  RadialBarChart, RadialBar, 
+  ScatterChart, Scatter, ZAxis 
+} from "recharts";
+import { getAuth } from 'firebase/auth';
+import { Activity, PieChart as PieIcon, TrendingUp, Palmtree, Target, Radar as RadarIcon, Sparkles } from "lucide-react";
+
+const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#06b6d4"];
+
+export default function AdvancedAnalytics({ transactions, settings }) {
+  const auth = getAuth();
+  const user = auth.currentUser;
+
+  const [selectedMonth, setSelectedMonth] = useState(`${new Date().getMonth()}-${new Date().getFullYear()}`);
+  const budgetLimit = settings?.monthlyBudget || 400;
+
+  const availableMonths = useMemo(() => {
+    const months = transactions
+      .filter(t => t.userId === user?.uid)
+      .map(t => {
+        const d = t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date(t.date);
+        return {
+          id: `${d.getMonth()}-${d.getFullYear()}`,
+          label: d.toLocaleDateString("it-IT", { month: "long", year: "numeric" }),
+          timestamp: d.getTime()
+        };
+      });
+    
+    const unique = Array.from(new Set(months.map(m => m.id))).map(id => months.find(m => m.id === id));
+    return unique.sort((a, b) => b.timestamp - a.timestamp);
+  }, [transactions, user]);
+
+  const userTransactions = useMemo(() => {
+    return transactions.filter(t => t.userId === user?.uid);
+  }, [transactions, user]);
+
+  const currentMonthTransactions = useMemo(() => {
+    return userTransactions.filter(t => {
+      const d = t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date(t.date);
+      return `${d.getMonth()}-${d.getFullYear()}` === selectedMonth;
+    });
+  }, [userTransactions, selectedMonth]);
+
+  const currentMonthExpenses = currentMonthTransactions.filter(t => t.type === 'expense');
+
+  // 1. CASHFLOW 6 MESI
+  const cashflowData = useMemo(() => {
+    const last6Months = [];
+    const today = new Date();
+    
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+      const monthId = `${d.getMonth()}-${d.getFullYear()}`;
+      
+      const monthTrans = userTransactions.filter(t => {
+        const td = t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date(t.date);
+        return td.getMonth() === d.getMonth() && td.getFullYear() === d.getFullYear();
+      });
+
+      const entrate = monthTrans.filter(t => t.type === 'income').reduce((acc, curr) => acc + curr.amount, 0);
+      const uscite = monthTrans.filter(t => t.type === 'expense').reduce((acc, curr) => acc + curr.amount, 0);
+
+      last6Months.push({
+        name: d.toLocaleDateString('it-IT', { month: 'short' }),
+        Entrate: entrate,
+        Uscite: uscite
+      });
+    }
+    return last6Months;
+  }, [userTransactions]);
+
+  // 2. CATEGORIE
+  const categoryData = useMemo(() => {
+    const catMap = currentMonthExpenses.reduce((acc, t) => {
+      acc[t.category] = (acc[t.category] || 0) + t.amount;
+      return acc;
+    }, {});
+    
+    return Object.entries(catMap)
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value);
+  }, [currentMonthExpenses]);
+
+  // 3. ANDAMENTO GIORNALIERO
+  const dailyTrendData = useMemo(() => {
+    if (currentMonthExpenses.length === 0) return [];
+    const [month, year] = selectedMonth.split('-');
+    const daysInMonth = new Date(year, parseInt(month) + 1, 0).getDate();
+    
+    const trend = [];
+    let cumulative = 0;
+
+    for (let i = 1; i <= daysInMonth; i++) {
+      const daySum = currentMonthExpenses
+        .filter(t => {
+          const d = t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date(t.date);
+          return d.getDate() === i;
+        })
+        .reduce((acc, t) => acc + t.amount, 0);
+      
+      cumulative += daySum;
+      
+      const isCurrentMonth = `${new Date().getMonth()}-${new Date().getFullYear()}` === selectedMonth;
+      if (isCurrentMonth && i > new Date().getDate()) break;
+
+      trend.push({ day: i, Totale: cumulative });
+    }
+    return trend;
+  }, [currentMonthExpenses, selectedMonth]);
+
+  // 4. ROUTINE VS VACANZE
+  const vacationVsRoutineData = useMemo(() => {
+    const routine = currentMonthExpenses.filter(t => !t.vacationId).reduce((acc, t) => acc + t.amount, 0);
+    const vacanze = currentMonthExpenses.filter(t => t.vacationId).reduce((acc, t) => acc + t.amount, 0);
+    
+    return [
+      { name: 'Routine', value: routine, fill: '#3b82f6' },
+      { name: 'Vacanze', value: vacanze, fill: '#10b981' }
+    ].filter(d => d.value > 0);
+  }, [currentMonthExpenses]);
+
+  // 5. RADAR ABITUDINI
+  const radarData = useMemo(() => {
+    const days = [
+      { subject: 'Dom', A: 0 }, { subject: 'Lun', A: 0 }, { subject: 'Mar', A: 0 },
+      { subject: 'Mer', A: 0 }, { subject: 'Gio', A: 0 }, { subject: 'Ven', A: 0 },
+      { subject: 'Sab', A: 0 }
+    ];
+    currentMonthExpenses.forEach(t => {
+      const d = t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date(t.date);
+      days[d.getDay()].A += t.amount;
+    });
+    return days;
+  }, [currentMonthExpenses]);
+
+  // 6. TERMOMETRO BUDGET
+  const radialData = useMemo(() => {
+    const totalSpent = currentMonthExpenses.reduce((acc, t) => acc + t.amount, 0);
+    const percentage = Math.min((totalSpent / budgetLimit) * 100, 100);
+    
+    let fill = "#10b981"; 
+    if (percentage > 50) fill = "#f59e0b";
+    if (percentage > 80) fill = "#ef4444";
+
+    return [
+      { name: 'Budget', value: budgetLimit, fill: '#f1f5f9' },
+      { name: 'Speso', value: totalSpent, fill: fill }
+    ];
+  }, [currentMonthExpenses, budgetLimit]);
+
+  // 7. COSTELLAZIONE ACQUISTI
+  const scatterData = useMemo(() => {
+    const categoriesMap = { 'casa': 1, 'cibo': 2, 'trasporti': 3, 'shopping': 4, 'svago': 5, 'salute': 6, 'altro': 7 };
+    return currentMonthExpenses.map(t => {
+      const d = t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date(t.date);
+      return {
+        giorno: d.getDate(),
+        categoriaNum: categoriesMap[t.category] || 7,
+        nomeCategoria: t.category,
+        importo: t.amount,
+        descrizione: t.label
+      };
+    });
+  }, [currentMonthExpenses]);
+
+  const tooltipStyle = { borderRadius: '16px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)', backgroundColor: 'white' };
+
+  return (
+    <div className="w-full space-y-8 pb-20 px-2 animate-in fade-in duration-500">
+      
+      {/* HEADER E FILTRO */}
+      <header className="flex flex-col md:flex-row justify-between items-center gap-4 bg-white p-6 rounded-[2.5rem] shadow-sm border border-slate-100">
+        <div>
+          <h2 className="text-2xl font-black text-slate-900 tracking-tight">Esplorazione Globale</h2>
+          <p className="text-slate-500 text-xs font-bold uppercase tracking-widest mt-1">L'intero panorama delle tue finanze</p>
+        </div>
+        <Select value={selectedMonth} onValueChange={setSelectedMonth}>
+          <SelectTrigger className="w-48 bg-slate-50 border-none rounded-xl font-bold h-12 shadow-sm">
+            <SelectValue placeholder="Seleziona Mese" />
+          </SelectTrigger>
+          <SelectContent className="rounded-xl border-none shadow-2xl">
+            {availableMonths.map((m) => (
+              <SelectItem key={m.id} value={m.id} className="font-bold capitalize">{m.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </header>
+
+      {/* METRICHE ESSENZIALI */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        
+        {/* CASHFLOW 6 MESI */}
+        <Card className="border-none shadow-xl rounded-[2rem] bg-white">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
+              <Activity size={16} className="text-blue-500" /> Cashflow (6 Mesi)
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="h-72 pt-4">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={cashflowData}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: "bold" }} />
+                <YAxis hide />
+                <RechartsTooltip contentStyle={tooltipStyle} cursor={{ fill: 'transparent' }} />
+                <Legend iconType="circle" wrapperStyle={{ fontSize: '12px', fontWeight: 'bold' }} />
+                <Bar dataKey="Entrate" fill="#10b981" radius={[4, 4, 0, 0]} barSize={12} />
+                <Bar dataKey="Uscite" fill="#ef4444" radius={[4, 4, 0, 0]} barSize={12} />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+
+        {/* ANDAMENTO SPESA MENSILE */}
+        <Card className="border-none shadow-xl rounded-[2rem] bg-white">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
+              <TrendingUp size={16} className="text-orange-500" /> Andamento Cumulativo
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="h-72 pt-4">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={dailyTrendData}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: "bold" }} />
+                <YAxis hide domain={['auto', 'auto']} />
+                <RechartsTooltip contentStyle={tooltipStyle} />
+                <Line type="monotone" dataKey="Totale" stroke="#f97316" strokeWidth={4} dot={false} activeDot={{ r: 6 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+
+        {/* CATEGORIE CIAMBELLA */}
+        <Card className="border-none shadow-xl rounded-[2rem] bg-white">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
+              <PieIcon size={16} className="text-purple-500" /> Categorie
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="h-72 pt-4">
+            {categoryData.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={categoryData} innerRadius={70} outerRadius={100} paddingAngle={5} dataKey="value" stroke="none">
+                    {categoryData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} cornerRadius={8} />
+                    ))}
+                  </Pie>
+                  <RechartsTooltip contentStyle={tooltipStyle} />
+                  <Legend iconType="circle" layout="vertical" verticalAlign="middle" align="right" wrapperStyle={{ fontSize: '11px', fontWeight: 'bold' }} />
+                </PieChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full flex items-center justify-center text-sm font-bold text-slate-400">Nessuna spesa nel mese</div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* ROUTINE VS VACANZE */}
+        <Card className="border-none shadow-xl rounded-[2rem] bg-slate-900 text-white">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
+              <Palmtree size={16} className="text-emerald-400" /> Impatto Viaggi
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="h-72 pt-4">
+            {vacationVsRoutineData.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={vacationVsRoutineData} layout="vertical" margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
+                  <XAxis type="number" hide />
+                  <YAxis dataKey="name" type="category" axisLine={false} tickLine={false} tick={{ fontSize: 12, fontWeight: "bold", fill: "#fff" }} />
+                  <RechartsTooltip contentStyle={{ ...tooltipStyle, backgroundColor: '#1e293b', color: '#fff' }} cursor={{ fill: 'rgba(255,255,255,0.05)' }} />
+                  <Bar dataKey="value" radius={[0, 8, 8, 0]} barSize={30}>
+                    {vacationVsRoutineData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.fill} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="h-full flex items-center justify-center text-sm font-bold text-slate-500">Nessuna spesa nel mese</div>
+            )}
+          </CardContent>
+        </Card>
+
+      </div>
+
+      {/* METRICHE AVANZATE / PARTICOLARI */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
+        
+        {/* RADAR ABITUDINI */}
+        <Card className="border-none shadow-xl rounded-[2rem] bg-white">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
+              <RadarIcon size={16} className="text-indigo-500" /> Impronta Settimanale
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="h-72 pt-4">
+            <ResponsiveContainer width="100%" height="100%">
+              <RadarChart cx="50%" cy="50%" outerRadius="70%" data={radarData}>
+                <PolarGrid stroke="#f1f5f9" />
+                <PolarAngleAxis dataKey="subject" tick={{ fontSize: 10, fontWeight: "bold", fill: "#94a3b8" }} />
+                <Radar name="Spesa" dataKey="A" stroke="#6366f1" fill="#6366f1" fillOpacity={0.4} />
+                <RechartsTooltip contentStyle={tooltipStyle} />
+              </RadarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+
+        {/* TERMOMETRO BUDGET */}
+        <Card className="border-none shadow-xl rounded-[2rem] bg-slate-50">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
+              <Target size={16} className="text-emerald-500" /> Pressione Budget mensile
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="h-72 pt-4 flex flex-col items-center justify-center relative">
+            <ResponsiveContainer width="100%" height="100%">
+              <RadialBarChart 
+                cx="50%" cy="50%" 
+                innerRadius="60%" outerRadius="100%" 
+                barSize={20} data={radialData} 
+                startAngle={180} endAngle={0}
+              >
+                <RadialBar minAngle={15} background clockWise dataKey="value" cornerRadius={10} />
+                <RechartsTooltip contentStyle={tooltipStyle} cursor={{fill: 'transparent'}} />
+              </RadialBarChart>
+            </ResponsiveContainer>
+            <div className="absolute top-[60%] left-1/2 -translate-x-1/2 -translate-y-1/2 text-center">
+              <p className="text-3xl font-black text-slate-900">â‚¬ {radialData[1].value.toFixed(0)}</p>
+              <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-1">su â‚¬ {budgetLimit}</p>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* COSTELLAZIONE ACQUISTI (Largo per entrambe le colonne) */}
+        <Card className="border-none shadow-xl rounded-[2rem] bg-white md:col-span-2">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
+              <Sparkles size={16} className="text-pink-500" /> Costellazione degli Acquisti
+            </CardTitle>
+            <p className="text-[10px] text-slate-500 font-medium italic mt-1">Grandi bolle indicano spese importanti nel corso del mese.</p>
+          </CardHeader>
+          <CardContent className="h-80 pt-4">
+            <ResponsiveContainer width="100%" height="100%">
+              <ScatterChart margin={{ top: 20, right: 30, bottom: 20, left: -20 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                <XAxis type="number" dataKey="giorno" name="Giorno" domain={[1, 31]} tickCount={10} axisLine={false} tickLine={false} tick={{fontSize: 10, fontWeight: 'bold'}} label={{ value: 'Giorno del mese', position: 'insideBottom', offset: -10, fontSize: 10, fill: '#94a3b8' }} />
+                <YAxis type="number" dataKey="categoriaNum" name="Cat" domain={[0, 8]} hide />
+                <ZAxis type="number" dataKey="importo" range={[50, 800]} name="Importo" />
+                <RechartsTooltip 
+                  cursor={{ strokeDasharray: '3 3' }} 
+                  content={({ active, payload }) => {
+                    if (active && payload && payload.length) {
+                      const data = payload[0].payload;
+                      return (
+                        <div className="bg-white p-4 rounded-2xl shadow-xl border border-slate-100">
+                          <p className="text-[10px] font-black uppercase text-pink-500 mb-1">{data.nomeCategoria}</p>
+                          <p className="text-sm font-black text-slate-900">{data.descrizione}</p>
+                          <p className="text-xs font-bold text-slate-500 mt-1">â‚¬ {data.importo} (Giorno {data.giorno})</p>
+                        </div>
+                      );
+                    }
+                    return null;
+                  }} 
+                />
+                <Scatter data={scatterData} fill="#ec4899" fillOpacity={0.6} />
+              </ScatterChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
+
+      </div>
+    </div>
+  );
+}
+
+=== components/Abbonamenti.jsx ===
+import React, { useState, useEffect } from 'react';
+import { db } from '../firebase/config';
+import { collection, addDoc, onSnapshot, query, where, deleteDoc, doc } from 'firebase/firestore';
+import { getAuth } from 'firebase/auth';
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Repeat, Plus, CreditCard, Trash2 } from "lucide-react";
+
+export default function Abbonamenti() {
+  const [subscriptions, setSubscriptions] = useState([]);
+  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [newSub, setNewSub] = useState({ name: '', amount: '', cycle: 'mensile' });
+
+  const auth = getAuth();
+  const user = auth.currentUser;
+
+  useEffect(() => {
+    if (!user) return;
+    const q = query(collection(db, "subscriptions"), where("userId", "==", user.uid));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setSubscriptions(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    });
+    return unsubscribe;
+  }, [user]);
+
+  const handleCreate = async () => {
+    if (!newSub.name || !newSub.amount || !user) return;
+    await addDoc(collection(db, "subscriptions"), {
+      name: newSub.name,
+      amount: parseFloat(newSub.amount),
+      cycle: newSub.cycle,
+      userId: user.uid,
+      createdAt: new Date()
+    });
+    setNewSub({ name: '', amount: '', cycle: 'mensile' });
+    setIsDialogOpen(false);
+  };
+
+  const handleDelete = async (id) => {
+    await deleteDoc(doc(db, "subscriptions", id));
+  };
+
+  // Calcolo dell'impatto mensile totale (gli annuali vengono divisi per 12)
+  const totalMonthlyImpact = subscriptions.reduce((acc, sub) => {
+    const monthlyCost = sub.cycle === 'annuale' ? sub.amount / 12 : sub.amount;
+    return acc + monthlyCost;
+  }, 0);
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-700 pb-20">
+      <div className="flex justify-between items-center">
+        <h2 className="text-2xl font-black tracking-tight text-slate-900">Abbonamenti</h2>
+        <Button onClick={() => setIsDialogOpen(true)} className="rounded-xl bg-slate-900">
+          <Plus size={18} className="mr-2"/> Nuovo
+        </Button>
+      </div>
+
+      <Card className="border-none shadow-xl rounded-[2rem] bg-blue-600 text-white">
+        <CardContent className="p-6 flex items-center gap-6">
+          <div className="p-4 bg-white/20 rounded-2xl">
+            <Repeat size={32} className="text-white" />
+          </div>
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-widest text-blue-200">Impatto Mensile Fisso</p>
+            <p className="text-4xl font-black mt-1">â‚¬ {totalMonthlyImpact.toFixed(2)}</p>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+        <DialogContent className="sm:max-w-[425px] rounded-[2rem] border-none shadow-2xl bg-white">
+          <DialogHeader>
+            <DialogTitle>Nuova Spesa Fissa</DialogTitle>
+            <DialogDescription className="hidden">Aggiungi un nuovo abbonamento</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label>Nome Servizio (es. Netflix, Palestra)</Label>
+              <Input value={newSub.name} onChange={e => setNewSub({...newSub, name: e.target.value})} className="bg-slate-50 border-none rounded-xl" />
+            </div>
+            <div className="flex gap-4">
+              <div className="space-y-2 w-1/2">
+                <Label>Importo (â‚¬)</Label>
+                <Input type="number" step="0.01" value={newSub.amount} onChange={e => setNewSub({...newSub, amount: e.target.value})} className="bg-slate-50 border-none rounded-xl" />
+              </div>
+              <div className="space-y-2 w-1/2">
+                <Label>Ciclo</Label>
+                <Select value={newSub.cycle} onValueChange={(v) => setNewSub({...newSub, cycle: v})}>
+                  <SelectTrigger className="bg-slate-50 border-none rounded-xl">
+                    <SelectValue placeholder="Seleziona..." />
+                  </SelectTrigger>
+                  <SelectContent className="rounded-xl border-none shadow-xl">
+                    <SelectItem value="mensile">Mensile</SelectItem>
+                    <SelectItem value="annuale">Annuale</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <Button onClick={handleCreate} className="w-full bg-blue-600 rounded-xl mt-2">Salva Abbonamento</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <div className="grid grid-cols-1 gap-4">
+        {subscriptions.map(sub => (
+          <Card key={sub.id} className="border border-slate-100 shadow-sm rounded-2xl bg-white hover:shadow-md transition-shadow">
+            <CardContent className="p-4 flex justify-between items-center">
+              <div className="flex items-center gap-4">
+                <div className="p-2 bg-slate-50 rounded-lg">
+                  <CreditCard size={20} className="text-slate-400" />
+                </div>
+                <div>
+                  <p className="font-bold text-slate-900">{sub.name}</p>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{sub.cycle}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-4">
+                <div className="text-right">
+                  <p className="font-black text-slate-900">â‚¬ {sub.amount.toFixed(2)}</p>
+                  {sub.cycle === 'annuale' && <p className="text-[10px] text-slate-400 font-bold">â‚¬ {(sub.amount / 12).toFixed(2)} / mese</p>}
+                </div>
+                <button onClick={() => handleDelete(sub.id)} className="p-2 text-rose-400 hover:bg-rose-50 rounded-lg transition-colors">
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+        {subscriptions.length === 0 && <p className="text-center text-slate-400 py-6 text-sm font-bold">Nessun abbonamento registrato.</p>}
+      </div>
+    </div>
+  );
+}
+
+=== components/Patrimonio.jsx ===
+import React, { useState, useEffect } from 'react';
+import { db } from '../firebase/config';
+import { collection, addDoc, onSnapshot, query, where, Timestamp } from 'firebase/firestore';
+import { getAuth } from 'firebase/auth';
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Landmark, Plus, ArrowUpRight, ArrowDownRight } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+
+export default function Patrimonio({ transactions }) {
+  const [pacs, setPacs] = useState([]);
+  const [newPac, setNewPac] = useState({ nome: '', capitaleIniziale: '', tassoAnnuo: '', tipo: 'PAC' });
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+
+  // Stati per il dialog rapido di Versamento / Prelievo
+  const [activePlan, setActivePlan] = useState(null);
+  const [actionType, setActionType] = useState('saving'); // 'saving' o 'withdrawal'
+  const [actionAmount, setActionAmount] = useState('');
+  const [isActionOpen, setIsActionOpen] = useState(false);
+
+  const auth = getAuth();
+  const user = auth.currentUser;
+
+  useEffect(() => {
+    if (!user) return;
+    const q = query(collection(db, "pacs"), where("userId", "==", user.uid));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setPacs(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    });
+    return unsubscribe;
+  }, [user]);
+
+  const handleCreatePac = async () => {
+    if (!newPac.nome || !user) return;
+    await addDoc(collection(db, "pacs"), {
+      nome: newPac.nome,
+      tipo: newPac.tipo,
+      capitaleIniziale: parseFloat(newPac.capitaleIniziale) || 0,
+      tassoAnnuo: newPac.tipo === 'PAC' ? 0 : (parseFloat(newPac.tassoAnnuo) / 100 || 0),
+      userId: user.uid,
+      createdAt: new Date()
+    });
+    setNewPac({ nome: '', capitaleIniziale: '', tassoAnnuo: '', tipo: 'PAC' });
+    setIsCreateOpen(false);
+  };
+
+  const handleExecuteAction = async () => {
+    if (!actionAmount || !user || !activePlan) return;
+    const isWithdrawal = actionType === 'withdrawal';
+    
+    await addDoc(collection(db, "transactions"), {
+      amount: parseFloat(actionAmount),
+      label: `${isWithdrawal ? 'Prelievo' : 'Versamento'}: ${activePlan.nome}`,
+      category: 'risparmio',
+      date: Timestamp.now(),
+      type: actionType, // 'saving' per accredito/versamento, 'withdrawal' per prelievo
+      userId: user.uid
+    });
+
+    setActionAmount('');
+    setIsActionOpen(false);
+    setActivePlan(null);
+  };
+
+  const calcolaValorePatrimonio = (piano) => {
+    const isContoDeposito = piano.tipo === 'Conto Deposito';
+    const capitaleIniziale = parseFloat(piano.capitaleIniziale || 0);
+    
+    // Filtra transazioni collegate a questo specifico strumento tramite il nome nel label
+    const movimenti = transactions
+      .filter(t => t.userId === user?.uid && (t.type === 'saving' || t.type === 'withdrawal') && t.label.toLowerCase().includes(piano.nome.toLowerCase()))
+      .map(t => ({
+        amount: t.type === 'withdrawal' ? -t.amount : t.amount,
+        date: t.date?.seconds ? new Date(t.date.seconds * 1000) : new Date()
+      }));
+
+    const movimentiTotali = movimenti.reduce((acc, curr) => acc + curr.amount, 0);
+    const capitaleVersato = capitaleIniziale + movimentiTotali;
+    const oggi = new Date();
+
+    if (isContoDeposito) {
+      // Conto Deposito: Calcolo interessi giornalieri sul capitale variabile nel tempo
+      // Per precisione, consideriamo l'impatto del capitale iniziale dalla creazione dello strumento e i movimenti dalle loro date
+      const dataCreazione = piano.createdAt?.seconds ? new Date(piano.createdAt.seconds * 1000) : oggi;
+      
+      let interesseTotale = 0;
+      const interesseGiornaliero = (piano.tassoAnnuo || 0) / 365;
+
+      // Interesse maturato sul capitale iniziale dalla creazione ad oggi
+      const giorniIniziali = Math.max(0, (oggi - dataCreazione) / (1000 * 60 * 60 * 24));
+      interesseTotale += capitaleIniziale * interesseGiornaliero * giorniIniziali;
+
+      // Interesse maturato sui singoli movimenti in base alla loro data
+      movimenti.forEach(m => {
+        const giorniPassati = Math.max(0, (oggi - m.date) / (1000 * 60 * 60 * 24));
+        interesseTotale += m.amount * interesseGiornaliero * giorniPassati;
+      });
+
+      const valoreFinale = Math.max(0, capitaleVersato + interesseTotale);
+      return {
+        versato: capitaleVersato,
+        attuale: valoreFinale.toFixed(2),
+        guadagno: interesseTotale.toFixed(2)
+      };
+    } else {
+      // PAC: Mostra unicamente il capitale netto versato (Iniziale + Accrediti ricorrenti)
+      return {
+        versato: capitaleVersato,
+        attuale: capitaleVersato.toFixed(2),
+        guadagno: "0.00"
+      };
+    }
+  };
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-700 pb-20 px-2">
+      <div className="flex justify-between items-center bg-white p-6 rounded-[2.5rem] shadow-sm border border-slate-100">
+        <div>
+          <h2 className="text-2xl font-black tracking-tight text-slate-900">Gestione Patrimonio</h2>
+          <p className="text-slate-500 text-[10px] font-bold uppercase tracking-widest mt-1">Monitoraggio PAC e Conti Deposito</p>
+        </div>
+        <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+          <DialogTrigger asChild>
+            <Button className="rounded-2xl bg-slate-900 h-12 px-6 font-bold"><Plus size={18} className="mr-2"/> Nuovo Strumento</Button>
+          </DialogTrigger>
+          <DialogContent className="bg-white rounded-[2rem] border-none shadow-2xl">
+            <DialogHeader><DialogTitle className="text-xl font-black">Configura Strumento</DialogTitle></DialogHeader>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
+                <Label className="text-[10px] font-black uppercase text-slate-400">Nome (es. PAC ETF o Conto Deposito)</Label>
+                <Input placeholder="Nome identificativo" value={newPac.nome} onChange={e => setNewPac({...newPac, nome: e.target.value})} className="bg-slate-50 border-none rounded-xl h-12 font-bold" />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-[10px] font-black uppercase text-slate-400">Tipo di Strumento</Label>
+                <select className="w-full p-3 border-none rounded-xl bg-slate-50 font-bold text-xs h-12 outline-none" value={newPac.tipo} onChange={e => setNewPac({...newPac, tipo: e.target.value})}>
+                  <option value="PAC">PAC (Capitale Versato Puro)</option>
+                  <option value="Conto Deposito">Conto Deposito (Con Tasso e Prelievi)</option>
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-[10px] font-black uppercase text-slate-400">Capitale Iniziale Attuale (â‚¬)</Label>
+                <Input type="number" step="0.01" placeholder="Es: 5000" value={newPac.capitaleIniziale} onChange={e => setNewPac({...newPac, capitaleIniziale: e.target.value})} className="bg-slate-50 border-none rounded-xl h-12 font-bold" />
+              </div>
+              {newPac.tipo === 'Conto Deposito' && (
+                <div className="space-y-2">
+                  <Label className="text-[10px] font-black uppercase text-slate-400">Tasso Annuo Lordo (%)</Label>
+                  <Input type="number" step="0.1" placeholder="Es: 2" value={newPac.tassoAnnuo} onChange={e => setNewPac({...newPac, tassoAnnuo: e.target.value})} className="bg-slate-50 border-none rounded-xl h-12 font-bold" />
+                </div>
+              )}
+              <Button onClick={handleCreatePac} className="w-full bg-blue-600 rounded-xl h-12 font-black text-xs uppercase tracking-widest mt-2">Salva Strumento</Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {/* MODALE PER VERSAMENTI O PRELIEVI RAPIDI */}
+      <Dialog open={isActionOpen} onOpenChange={setIsActionOpen}>
+        <DialogContent className="bg-white rounded-[2rem] border-none shadow-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-black">
+              {actionType === 'saving' ? 'Versa su' : 'Preleva da'} {activePlan?.nome}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label className="text-[10px] font-black uppercase text-slate-400">Importo (â‚¬)</Label>
+              <Input type="number" step="0.01" placeholder="0.00" value={actionAmount} onChange={e => setActionAmount(e.target.value)} className="bg-slate-50 border-none rounded-xl h-12 font-bold" />
+            </div>
+            <Button onClick={handleExecuteAction} className={`w-full rounded-xl h-12 font-black text-xs uppercase tracking-widest mt-2 ${actionType === 'saving' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'}`}>
+              Conferma {actionType === 'saving' ? 'Versamento' : 'Prelievo'}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <Card className="border-none shadow-xl rounded-[2rem] bg-white md:col-span-2">
+          <CardHeader className="flex flex-row items-center gap-2 pb-2">
+            <Landmark className="text-blue-600" />
+            <CardTitle className="text-xs font-black uppercase tracking-widest text-slate-400">I tuoi PAC & Conti</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+            {pacs.length === 0 && <p className="text-center text-slate-400 py-8 text-xs font-bold uppercase md:col-span-2">Nessun piano configurato.</p>}
+            {pacs.map(pac => {
+              const dati = calcolaValorePatrimonio(pac);
+              return (
+                <div key={pac.id} className="p-6 bg-slate-50 rounded-3xl border border-slate-100 flex flex-col justify-between space-y-6">
+                  <div>
+                    <div className="flex justify-between items-start mb-4">
+                      <div>
+                        <p className="font-black text-slate-900 uppercase text-sm tracking-tight">{pac.nome}</p>
+                        <span className="text-[9px] text-slate-400 font-bold uppercase">{pac.tipo || 'PAC'}</span>
+                      </div>
+                      {pac.tipo === 'Conto Deposito' ? (
+                        <span className="text-[10px] bg-emerald-100 text-emerald-700 px-2.5 py-1 rounded-full font-black">Tasso: {(pac.tassoAnnuo * 100)}%</span>
+                      ) : (
+                        <span className="text-[10px] bg-blue-100 text-blue-700 px-2.5 py-1 rounded-full font-black">Capitale Puro</span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <p className="text-[10px] text-slate-500 font-bold uppercase">Capitale Accantonato</p>
+                        <p className="text-lg font-black text-slate-900">â‚¬ {parseFloat(dati.versato).toLocaleString('it-IT', { minimumFractionDigits: 2 })}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-[10px] text-emerald-600 font-bold uppercase">Valore Attuale</p>
+                        <p className="text-xl font-black text-emerald-600">â‚¬ {parseFloat(dati.attuale).toLocaleString('it-IT', { minimumFractionDigits: 2 })}</p>
+                      </div>
+                    </div>
+                    {pac.tipo === 'Conto Deposito' && (
+                      <div className="mt-3 pt-3 border-t border-slate-200 flex justify-between text-[10px] font-bold">
+                        <span className="text-slate-400 uppercase tracking-tighter">Interessi Maturati:</span>
+                        <span className="text-emerald-500">+ â‚¬ {parseFloat(dati.guadagno).toLocaleString('it-IT', { minimumFractionDigits: 2 })}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Pulsanti Rapidi Versamento / Prelievo */}
+                  <div className="flex gap-3 pt-2">
+                    <Button 
+                      onClick={() => { setActivePlan(pac); setActionType('saving'); setIsActionOpen(true); }}
+                      className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black uppercase tracking-tight h-10 shadow-sm"
+                    >
+                      <ArrowUpRight size={14} className="mr-1" /> Versa
+                    </Button>
+                    <Button 
+                      onClick={() => { setActivePlan(pac); setActionType('withdrawal'); setIsActionOpen(true); }}
+                      className="flex-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-xs font-black uppercase tracking-tight h-10 shadow-sm"
+                    >
+                      <ArrowDownRight size={14} className="mr-1 text-rose-500" /> Preleva
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+=== components/Settings.jsx ===
+import React, { useState, useEffect } from 'react';
+import { db } from '../firebase/config';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { toast } from "sonner";
+import { Save, Heart, Target, Star, Trash2 } from "lucide-react";
+
+// Lista categorie coerente con AddTransaction
+const AVAILABLE_CATEGORIES = [
+  { id: 'casa', label: 'Casa' },
+  { id: 'cibo', label: 'Alimentazione' },
+  { id: 'trasporti', label: 'Trasporti' },
+  { id: 'shopping', label: 'Shopping' },
+  { id: 'svago', label: 'Svago' },
+  { id: 'salute', label: 'Salute' },
+  { id: 'altro', label: 'Altro' },
+];
+
+export default function Settings({ userId }) {
+  const [settings, setSettings] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+
+
+  useEffect(() => {
+    if (!userId) return;
+    const fetchSettings = async () => {
+      const docRef = doc(db, "settings", userId);
+      const docSnap = await getDoc(docRef);
+      if (docSnap.exists()) {
+        setSettings(docSnap.data());
+      } else {
+        // Default se il documento non esiste
+        setSettings({
+          monthlyBudget: 400,
+          happinessCategories: ['shopping', 'svago'],
+          votoSoglie: { S: 0, A: 0.8, B: 1.2 }
+        });
+      }
+      setLoading(false);
+    };
+    fetchSettings();
+  }, [userId]);
+
+  const saveSettings = async () => {
+    try {
+      await setDoc(doc(db, "settings", userId), settings);
+      toast.success("Impostazioni salvate!", {
+        description: "La Dashboard riflette ora le tue nuove soglie.",
+      });
+    } catch (e) {
+      toast.error("Errore nel salvataggio");
+    }
+  };
+
+  const toggleCategory = (catId) => {
+    const current = settings.happinessCategories;
+    if (current.includes(catId)) {
+      setSettings({ ...settings, happinessCategories: current.filter(c => c !== catId) });
+    } else {
+      setSettings({ ...settings, happinessCategories: [...current, catId] });
+    }
+  };
+
+  if (loading) return <div className="p-10 text-center font-bold">Caricamento...</div>;
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-500 pb-20">
+      <header className="flex justify-between items-end">
+        <div>
+          <h2 className="text-2xl font-black text-slate-900 tracking-tight">Impostazioni</h2>
+          <p className="text-slate-500 text-sm font-medium">Configura il motore della tua Dashboard</p>
+        </div>
+        <Button onClick={saveSettings} className="rounded-2xl bg-slate-900 px-6 font-bold h-12">
+          <Save className="mr-2" size={18} /> Salva
+        </Button>
+      </header>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        
+        {/* BUDGET */}
+        <Card className="border-none shadow-xl rounded-[2.5rem]">
+          <CardHeader className="flex flex-row items-center gap-3 pb-2">
+            <div className="p-2 bg-blue-50 text-blue-600 rounded-xl"><Target size={20} /></div>
+            <CardTitle className="text-lg">Budget Mensile</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              <Label className="text-[10px] font-black uppercase text-slate-400">Limite di spesa (â‚¬)</Label>
+              <Input 
+                type="number" 
+                value={settings.monthlyBudget} 
+                onChange={(e) => setSettings({...settings, monthlyBudget: parseFloat(e.target.value)})}
+                className="rounded-2xl border-slate-100 h-14 text-xl font-black"
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* CATEGORIE FELICITÃ€ */}
+        <Card className="border-none shadow-xl rounded-[2.5rem]">
+          <CardHeader className="flex flex-row items-center gap-3 pb-2">
+            <div className="p-2 bg-pink-50 text-pink-600 rounded-xl"><Heart size={20} /></div>
+            <CardTitle className="text-lg">Widget FelicitÃ </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <Label className="text-[10px] font-black uppercase text-slate-400">Categorie considerate "Svago"</Label>
+            <div className="flex flex-wrap gap-2 mb-4">
+              {settings.happinessCategories.map(cat => (
+                <Badge key={cat} className="bg-pink-100 text-pink-700 hover:bg-pink-200 border-none px-3 py-1 rounded-lg">
+                  {cat} <Trash2 size={12} className="ml-2 cursor-pointer" onClick={() => toggleCategory(cat)} />
+                </Badge>
+              ))}
+            </div>
+            <Select onValueChange={(val) => toggleCategory(val)}>
+              <SelectTrigger className="rounded-2xl h-12 border-slate-100">
+                <SelectValue placeholder="Aggiungi categoria..." />
+              </SelectTrigger>
+              <SelectContent>
+                {AVAILABLE_CATEGORIES.map(c => (
+                  <SelectItem key={c.id} value={c.id}>{c.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </CardContent>
+        </Card>
+
+        {/* SOGLIE VOTI */}
+        <Card className="border-none shadow-xl rounded-[2.5rem] md:col-span-2">
+          <CardHeader className="flex flex-row items-center gap-3">
+            <div className="p-2 bg-yellow-50 text-yellow-600 rounded-xl"><Star size={20} /></div>
+            <CardTitle className="text-lg font-bold">Configurazione Voti Giornalieri</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-xs text-slate-500 mb-6 font-medium italic">
+              Definisci quanto devi spendere rispetto alla media giornaliera per ottenere ogni voto.
+              (Media ideale = Budget / 30 giorni)
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+              <SogliaInput 
+                label="Voto S (In attivo)" 
+                desc="Prendi S se spendi meno di:" 
+                val={settings.votoSoglie.S}
+                unit="â‚¬"
+                onChange={(v) => setSettings({...settings, votoSoglie: {...settings.votoSoglie, S: v}})}
+              />
+              <SogliaInput 
+                label="Voto A (Ottimo)" 
+                desc="Moltiplicatore media (es 0.8):" 
+                val={settings.votoSoglie.A}
+                unit="x"
+                onChange={(v) => setSettings({...settings, votoSoglie: {...settings.votoSoglie, A: v}})}
+              />
+              <SogliaInput 
+                label="Voto B (Buono)" 
+                desc="Moltiplicatore media (es 1.2):" 
+                val={settings.votoSoglie.B}
+                unit="x"
+                onChange={(v) => setSettings({...settings, votoSoglie: {...settings.votoSoglie, B: v}})}
+              />
+              <SogliaInput 
+                label="Voto C (Allarme)" 
+                desc="Limite critico (es. 1.5):" 
+                val={settings.votoSoglie.C || 1.5}
+                unit="x"
+                onChange={(v) => setSettings({...settings, votoSoglie: {...settings.votoSoglie, C: v}})}
+              />
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function SogliaInput({ label, desc, val, unit, onChange }) {
+  return (
+    <div className="space-y-3 p-4 bg-slate-50 rounded-3xl border border-slate-100">
+      <Label className="text-xs font-black uppercase text-slate-900">{label}</Label>
+      <p className="text-[10px] text-slate-500 font-bold leading-tight">{desc}</p>
+      <div className="relative">
+        <Input 
+          type="number" step="0.1"
+          value={val} 
+          onChange={(e) => onChange(parseFloat(e.target.value))}
+          className="rounded-xl border-none font-bold pr-8"
+        />
+        <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-xs">{unit}</span>
+      </div>
+    </div>
+  );
+}
+
+=== components/BulkImport.jsx ===
+// src/components/BulkImport.jsx
+const handleBulkImport = async (rawText) => {
+  // Esempio formato: "20;Cena fuori;cibo"
+  const lines = rawText.split('\n');
+  lines.forEach(async (line) => {
+    const [amount, label, category] = line.split(';');
+    await addDoc(collection(db, "transactions"), {
+      amount: parseFloat(amount),
+      label: label,
+      category: category || 'varie',
+      date: new Date(),
+      type: 'expense'
+    });
+  });
+};
+
+=== components/Vacanze.jsx ===
+import React, { useState, useEffect } from 'react';
+import { db } from '../firebase/config';
+import { collection, addDoc, onSnapshot, query, where } from 'firebase/firestore';
+import { getAuth } from 'firebase/auth';
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import AddTransaction from './AddTransaction';
+import { Palmtree, Plus, ArrowUpRight, ArrowDownRight } from "lucide-react";
+
+export default function Vacanze({ transactions }) {
+  const [vacations, setVacations] = useState([]);
+  const [newVacation, setNewVacation] = useState({ name: '', startDate: '', endDate: '' });
+  const [isVacationDialogOpen, setIsVacationDialogOpen] = useState(false);
+  const [selectedVacation, setSelectedVacation] = useState(null);
+  const [isExpenseDialogOpen, setIsExpenseDialogOpen] = useState(false);
+
+  const auth = getAuth();
+  const user = auth.currentUser;
+
+  useEffect(() => {
+    if (!user) return;
+    const q = query(collection(db, "vacations"), where("userId", "==", user.uid));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setVacations(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    });
+    return unsubscribe;
+  }, [user]);
+
+  const handleCreateVacation = async () => {
+    if (!newVacation.name || !newVacation.startDate || !user) return;
+    await addDoc(collection(db, "vacations"), {
+      ...newVacation,
+      userId: user.uid,
+      createdAt: new Date()
+    });
+    setNewVacation({ name: '', startDate: '', endDate: '' });
+    setIsVacationDialogOpen(false);
+  };
+
+  return (
+    <div className="space-y-6 animate-in fade-in duration-700">
+      <div className="flex justify-between items-center">
+        <div>
+          <h2 className="text-2xl font-black tracking-tight text-slate-900">Le mie Vacanze</h2>
+          <p className="text-slate-500 text-[10px] font-bold uppercase tracking-widest mt-1">Gestione viaggi, budget ed extra</p>
+        </div>
+        <Button onClick={() => setIsVacationDialogOpen(true)} className="rounded-xl bg-slate-900">
+          <Plus size={18} className="mr-2"/> Nuova Vacanza
+        </Button>
+      </div>
+
+      {/* MODALE NUOVA VACANZA */}
+      <Dialog open={isVacationDialogOpen} onOpenChange={setIsVacationDialogOpen}>
+        <DialogContent className="sm:max-w-[425px] rounded-[2rem] border-none shadow-2xl bg-white">
+          <DialogHeader><DialogTitle className="text-xl font-bold">Pianifica Vacanza</DialogTitle></DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label>Nome (Es. Viaggio a Tokyo)</Label>
+              <Input 
+                value={newVacation.name} 
+                onChange={e => setNewVacation({...newVacation, name: e.target.value})} 
+                className="bg-slate-50 border-none rounded-xl"
+              />
+            </div>
+            <div className="flex gap-4">
+              <div className="space-y-2 w-1/2">
+                <Label>Data Inizio</Label>
+                <Input 
+                  type="date" 
+                  value={newVacation.startDate} 
+                  onChange={e => setNewVacation({...newVacation, startDate: e.target.value})} 
+                  className="bg-slate-50 border-none rounded-xl"
+                />
+              </div>
+              <div className="space-y-2 w-1/2">
+                <Label>Data Fine</Label>
+                <Input 
+                  type="date" 
+                  value={newVacation.endDate} 
+                  onChange={e => setNewVacation({...newVacation, endDate: e.target.value})} 
+                  className="bg-slate-50 border-none rounded-xl"
+                />
+              </div>
+            </div>
+            <Button onClick={handleCreateVacation} className="w-full bg-blue-600 rounded-xl mt-2">
+              Salva Vacanza
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* MODALE AGGIUNGI MOVIMENTO VACANZA */}
+      <Dialog open={isExpenseDialogOpen} onOpenChange={setIsExpenseDialogOpen}>
+        <DialogContent className="sm:max-w-[425px] rounded-[2rem] border-none shadow-2xl bg-white">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-bold">Movimento per {selectedVacation?.name}</DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Registra una spesa o un rimborso/entrata relativo a questa vacanza.
+            </DialogDescription>
+          </DialogHeader>
+          <AddTransaction 
+            onComplete={() => setIsExpenseDialogOpen(false)} 
+            vacationId={selectedVacation?.id} 
+          />
+        </DialogContent>
+      </Dialog>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {vacations.map(vac => {
+          const movimentiVacanza = transactions.filter(t => t.vacationId === vac.id);
+          
+          const uscite = movimentiVacanza
+            .filter(t => t.type === 'expense')
+            .reduce((acc, curr) => acc + curr.amount, 0);
+
+          const entrate = movimentiVacanza
+            .filter(t => t.type === 'income')
+            .reduce((acc, curr) => acc + curr.amount, 0);
+
+          const costoNetto = uscite - entrate;
+
+          return (
+            <Card key={vac.id} className="border-none shadow-xl rounded-[2rem] bg-white">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <div className="flex items-center gap-2">
+                  <Palmtree className="text-emerald-500" />
+                  <CardTitle className="text-lg font-black text-slate-900">{vac.name}</CardTitle>
+                </div>
+                <span className="text-xs font-bold text-slate-400 bg-slate-100 px-2.5 py-1 rounded-full">
+                  {vac.startDate} {vac.endDate && `- ${vac.endDate}`}
+                </span>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                
+                {/* BLOCCO SALDO NETTO & PULSANTE AGGIUNGI */}
+                <div className="p-5 bg-emerald-50/70 rounded-2xl border border-emerald-100 flex justify-between items-center">
+                  <div>
+                    <p className="text-[10px] text-emerald-600 font-black uppercase tracking-widest">Spesa Netta Effettiva</p>
+                    <p className="text-2xl font-black text-emerald-800 mt-0.5">
+                      â‚¬ {costoNetto.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                  </div>
+                  <Button 
+                    size="sm" 
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-md"
+                    onClick={() => {
+                      setSelectedVacation(vac);
+                      setIsExpenseDialogOpen(true);
+                    }}
+                  >
+                    <Plus size={14} className="mr-1"/> Movimento
+                  </Button>
+                </div>
+
+                {/* DETTAGLIO ENTRATE E USCITE */}
+                <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-100">
+                  <div>
+                    <span className="text-[9px] font-black uppercase text-rose-500 tracking-wider flex items-center gap-1">
+                      <ArrowDownRight size={12} /> Uscite Totali
+                    </span>
+                    <p className="text-sm font-black text-slate-900 mt-0.5">
+                      â‚¬ {uscite.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                  </div>
+                  <div className="border-l border-slate-200 pl-3">
+                    <span className="text-[9px] font-black uppercase text-emerald-600 tracking-wider flex items-center gap-1">
+                      <ArrowUpRight size={12} /> Entrate / Rimborsi
+                    </span>
+                    <p className="text-sm font-black text-slate-900 mt-0.5">
+                      â‚¬ {entrate.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                  </div>
+                </div>
+
+                {/* LISTA DEI MOVIMENTI RECENTI */}
+                <div className="space-y-2 mt-2 max-h-[160px] overflow-y-auto pr-1">
+                  {movimentiVacanza.map(movimento => {
+                    const isIncome = movimento.type === 'income';
+                    return (
+                      <div key={movimento.id} className="flex justify-between items-center text-xs p-2.5 bg-slate-50 rounded-xl border border-slate-100/60">
+                        <div className="flex flex-col">
+                          <span className="font-bold text-slate-800">{movimento.label}</span>
+                          <span className="text-[9px] text-slate-400 uppercase font-semibold">{movimento.category}</span>
+                        </div>
+                        <span className={`font-black flex items-center gap-0.5 ${isIncome ? 'text-emerald-600' : 'text-slate-900'}`}>
+                          {isIncome ? '+ â‚¬ ' : '- â‚¬ '}
+                          {movimento.amount.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    );
+                  })}
+                  {movimentiVacanza.length === 0 && (
+                    <p className="text-xs text-slate-400 text-center py-4 italic">Nessun movimento registrato.</p>
+                  )}
+                </div>
+
+              </CardContent>
+            </Card>
+          );
+        })}
+        {vacations.length === 0 && (
+          <p className="text-slate-500 md:col-span-2 text-center py-10 font-medium">Non hai ancora pianificato nessuna vacanza.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+

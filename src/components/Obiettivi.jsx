@@ -1,15 +1,17 @@
 import React, { useState, useEffect } from 'react';
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from '../firebase/config';
-import { collection, addDoc, onSnapshot, query, where, Timestamp } from 'firebase/firestore';
+import { collection, addDoc, onSnapshot, query, Timestamp } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Progress } from "@/components/ui/progress";
 import { Badge } from "@/components/ui/badge";
 import { Target, Plus, Trophy, PiggyBank, Sparkles } from "lucide-react";
+import { getAuthorName } from '../utils/authUser';
+import LastUpdatedBar from './LastUpdatedBar';
 
 export default function Obiettivi({ transactions }) {
   const [goals, setGoals] = useState([]);
@@ -25,20 +27,23 @@ export default function Obiettivi({ transactions }) {
 
   useEffect(() => {
     if (!user) return;
-    const q = query(collection(db, "goals"), where("userId", "==", user.uid));
+    const q = userQuery(db, "goals", user.uid);
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      setGoals(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+      setGoals(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
     return unsubscribe;
   }, [user]);
 
   const handleCreateGoal = async () => {
     if (!newGoal.name || !newGoal.targetAmount || !user) return;
+    const now = Timestamp.now();
     await addDoc(collection(db, "goals"), {
       name: newGoal.name,
       targetAmount: parseFloat(newGoal.targetAmount),
       userId: user.uid,
-      createdAt: new Date()
+      creato_da: user.uid, autore_nome: getAuthorName(user),
+      createdAt: now,
+      updatedAt: now,
     });
     setNewGoal({ name: '', targetAmount: '' });
     setIsGoalDialogOpen(false);
@@ -46,18 +51,27 @@ export default function Obiettivi({ transactions }) {
 
   const handleAddFunds = async () => {
     if (!fundAmount || !user || !selectedGoal) return;
+    const now = Timestamp.now();
     await addDoc(collection(db, "transactions"), {
       amount: parseFloat(fundAmount),
       label: `Versamento: ${selectedGoal.name}`,
       category: 'risparmio',
-      date: Timestamp.now(),
-      type: 'saving', // Questa tipologia non intacca le normali "uscite"
+      date: now,
+      type: 'saving',
       userId: user.uid,
-      goalId: selectedGoal.id
+      goalId: selectedGoal.id,
+      creato_da: user.uid, autore_nome: getAuthorName(user),
+      createdAt: now,
+      updatedAt: now,
     });
     setFundAmount('');
     setIsFundDialogOpen(false);
   };
+
+  const obiettiviItems = [
+    ...goals,
+    ...transactions.filter((t) => t.goalId),
+  ];
 
   return (
     <div className="space-y-6 animate-in fade-in duration-700 pb-20">
@@ -65,6 +79,7 @@ export default function Obiettivi({ transactions }) {
         <div>
           <h2 className="text-2xl font-black tracking-tight text-slate-900">Wishlist</h2>
           <p className="text-slate-500 text-[10px] font-bold uppercase tracking-widest mt-1">I tuoi traguardi futuri</p>
+          <LastUpdatedBar items={obiettiviItems} />
         </div>
         <Button onClick={() => setIsGoalDialogOpen(true)} className="rounded-xl bg-slate-900">
           <Plus size={18} className="mr-2"/> Nuovo
@@ -80,11 +95,11 @@ export default function Obiettivi({ transactions }) {
           <div className="space-y-4 py-4">
             <div className="space-y-2">
               <Label>Cosa vuoi raggiungere? (es. MacBook, Maldive)</Label>
-              <Input value={newGoal.name} onChange={e => setNewGoal({...newGoal, name: e.target.value})} className="bg-slate-50 border-none rounded-xl" />
+              <Input value={newGoal.name} onChange={(e) => setNewGoal({ ...newGoal, name: e.target.value })} className="bg-slate-50 border-none rounded-xl" />
             </div>
             <div className="space-y-2">
               <Label>Importo Obiettivo (€)</Label>
-              <Input type="number" step="0.01" value={newGoal.targetAmount} onChange={e => setNewGoal({...newGoal, targetAmount: e.target.value})} className="bg-slate-50 border-none rounded-xl" />
+              <Input type="number" step="0.01" value={newGoal.targetAmount} onChange={(e) => setNewGoal({ ...newGoal, targetAmount: e.target.value })} className="bg-slate-50 border-none rounded-xl" />
             </div>
             <Button onClick={handleCreateGoal} className="w-full bg-blue-600 rounded-xl mt-2">Salva Obiettivo</Button>
           </div>
@@ -100,7 +115,7 @@ export default function Obiettivi({ transactions }) {
           <div className="space-y-4 py-4">
             <div className="space-y-2">
               <Label>Importo da mettere da parte (€)</Label>
-              <Input type="number" step="0.01" value={fundAmount} onChange={e => setFundAmount(e.target.value)} className="bg-slate-50 border-none rounded-xl" />
+              <Input type="number" step="0.01" value={fundAmount} onChange={(e) => setFundAmount(e.target.value)} className="bg-slate-50 border-none rounded-xl" />
             </div>
             <Button onClick={handleAddFunds} className="w-full bg-emerald-600 rounded-xl mt-2 hover:bg-emerald-700">Conferma Versamento</Button>
           </div>
@@ -108,9 +123,8 @@ export default function Obiettivi({ transactions }) {
       </Dialog>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {goals.map(goal => {
-          // Calcola quanto è stato risparmiato cercando tutte le transazioni collegate a questo specifico obiettivo
-          const goalTransactions = transactions.filter(t => t.goalId === goal.id && t.type === 'saving');
+        {goals.map((goal) => {
+          const goalTransactions = transactions.filter((t) => t.goalId === goal.id && t.type === 'saving');
           const currentAmount = goalTransactions.reduce((acc, curr) => acc + curr.amount, 0);
           
           const progress = Math.min((currentAmount / goal.targetAmount) * 100, 100);
@@ -142,7 +156,6 @@ export default function Obiettivi({ transactions }) {
                     <span className={isCompleted ? 'text-emerald-600' : 'text-blue-600'}>€ {currentAmount.toLocaleString('it-IT')}</span>
                     <span className="text-slate-400">Su € {goal.targetAmount.toLocaleString('it-IT')}</span>
                   </div>
-                  {/* Sovrascriviamo leggermente il CSS base di Progress per gestire i colori */}
                   <div className={`w-full h-3 rounded-full overflow-hidden ${isCompleted ? 'bg-emerald-200/50' : 'bg-slate-100'}`}>
                     <div 
                       className={`h-full transition-all duration-1000 ease-out ${isCompleted ? 'bg-emerald-500' : 'bg-blue-500'}`} 
@@ -173,3 +186,4 @@ export default function Obiettivi({ transactions }) {
     </div>
   );
 }
+

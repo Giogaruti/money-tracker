@@ -1,9 +1,15 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
-import { Utensils, Home, Car, ShoppingBag, Heart, Wallet, ArrowDownRight, ArrowUpRight } from "lucide-react";
-import { getAuth } from 'firebase/auth';
+import { Utensils, Home, Car, ShoppingBag, Heart, Wallet, ArrowDownRight, ArrowUpRight, ArrowLeftRight } from "lucide-react";
+import {
+  getTransactionTipo,
+  getContaNelBudget,
+  getLinkedRefundsMap,
+  getNetExpenseAmount,
+  getTransactionDate,
+} from '../utils/financeUtils';
 
 const categoryConfig = {
   casa: { icon: Home, color: 'text-blue-500', bg: 'bg-blue-50' },
@@ -14,10 +20,12 @@ const categoryConfig = {
   risparmio: { icon: Wallet, color: 'text-emerald-500', bg: 'bg-emerald-50' },
 };
 
-export default function TransactionList({ transactions }) {
-  const auth = getAuth();
-  const user = auth.currentUser;
-  const userTransactions = transactions.filter(t => t.userId === user?.uid);
+export default function TransactionList({ transactions, allTransactions }) {
+  const refundsMap = useMemo(
+    () => getLinkedRefundsMap(allTransactions || transactions),
+    [allTransactions, transactions]
+  );
+
   return (
     <Card className="border-none shadow-lg">
       <CardHeader className="flex flex-row items-center justify-between">
@@ -35,7 +43,11 @@ export default function TransactionList({ transactions }) {
               {transactions.map((t) => {
                 const config = categoryConfig[t.category] || categoryConfig.casa;
                 const Icon = config.icon;
-                
+                const tipo = getTransactionTipo(t);
+                const inBudget = getContaNelBudget(t);
+                const amount =
+                  tipo === 'uscita' ? getNetExpenseAmount(t, refundsMap) : Number(t.amount || 0);
+
                 return (
                   <div key={t.id} className="flex items-center justify-between p-3 rounded-xl hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-100">
                     <div className="flex items-center gap-4">
@@ -43,23 +55,43 @@ export default function TransactionList({ transactions }) {
                         <Icon className={config.color} size={20} />
                       </div>
                       <div>
-                        <p className="font-semibold text-sm text-slate-900">{t.label}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-semibold text-sm text-slate-900">{t.label}</p>
+                          {tipo === 'uscita' && !inBudget && (
+                            <Badge className="text-[8px] font-black uppercase bg-amber-100 text-amber-800 border-none px-1.5 py-0">
+                              Fuori budget
+                            </Badge>
+                          )}
+                        </div>
                         <p className="text-xs text-slate-500">
-                          {t.date?.seconds 
-                            ? new Date(t.date.seconds * 1000).toLocaleDateString('it-IT', { day: '2-digit', month: 'short' }) 
+                          {t.date
+                            ? getTransactionDate(t).toLocaleDateString('it-IT', { day: '2-digit', month: 'short' })
                             : 'In attesa...'}
+                          {t.conto ? ` • ${t.conto}` : ''}
                         </p>
                       </div>
                     </div>
                     
                     <div className="text-right">
-                      <div className={`flex items-center justify-end font-bold text-sm ${t.type === 'saving' ? 'text-emerald-600' : 'text-slate-900'}`}>
-                        {t.type === 'saving' ? (
+                      <div
+                        className={`flex items-center justify-end font-bold text-sm ${
+                          tipo === 'entrata'
+                            ? 'text-emerald-600'
+                            : tipo === 'rimborso'
+                            ? 'text-blue-600'
+                            : tipo === 'trasferimento'
+                            ? 'text-violet-600'
+                            : 'text-slate-900'
+                        }`}
+                      >
+                        {tipo === 'entrata' || tipo === 'rimborso' ? (
                           <ArrowUpRight size={14} className="mr-1" />
+                        ) : tipo === 'trasferimento' ? (
+                          <ArrowLeftRight size={14} className="mr-1" />
                         ) : (
                           <ArrowDownRight size={14} className="mr-1" />
                         )}
-                        €{t.amount.toLocaleString('it-IT', { minimumFractionDigits: 2 })}
+                        €{amount.toLocaleString('it-IT', { minimumFractionDigits: 2 })}
                       </div>
                       <p className="text-[10px] uppercase tracking-wider font-medium text-slate-400">
                         {t.category}
