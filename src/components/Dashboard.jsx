@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect } from "react";
-import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
+import { userQuery } from "../utils/userScope";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import {
@@ -28,17 +28,18 @@ import {
   HelpCircle,
 } from "lucide-react";
 import { getAuth } from "firebase/auth";
-import { collection, query, onSnapshot } from "firebase/firestore";
+import { onSnapshot } from "firebase/firestore";
 import { db } from "../firebase/config";
 import { Badge } from "@/components/ui/badge";
 import LastUpdatedBar from "./LastUpdatedBar";
 import { SectionIcon } from "./BrandIcons";
+import { getSectionName } from "../utils/sectionsConfig";
 import {
-  getMonthlyBudget,
+  formatCurrency,
+  computeMonthlyBudgetStatus,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
-  countsInBudget,
   getLinkedRefundsMap,
   getNetExpenseAmount,
 } from "../utils/financeUtils";
@@ -96,7 +97,26 @@ export default function Dashboard({ transactions, settings, appParams = null, br
     return Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp);
   }, [transactions, currentMonthKey]);
 
-  const monthlyBudget = getMonthlyBudget(settings, appParams) ?? 0;
+  // Unica funzione condivisa per il budget (identica alla Home!)
+  const budgetStatus = useMemo(
+    () =>
+      computeMonthlyBudgetStatus(
+        transactions,
+        settings,
+        appParams,
+        selectedYear,
+        selectedMonthIdx
+      ),
+    [transactions, settings, appParams, selectedYear, selectedMonthIdx]
+  );
+
+  const monthlyBudget = budgetStatus.budget;
+  const budgetExpensesMonth = budgetStatus.spent;
+  const budgetRimanente = budgetStatus.remaining;
+  const realPercent = budgetStatus.percent;
+  const isOverBudget = budgetStatus.isOverBudget;
+  const isWarning = budgetStatus.isWarning;
+
   const config = useMemo(
     () => ({
       happinessCategories: settings?.happinessCategories || [
@@ -118,13 +138,10 @@ export default function Dashboard({ transactions, settings, appParams = null, br
     });
   }, [transactions, selectedMonthIdx, selectedYear]);
 
-  // Calcoli netti: le spese collegate a un rimborso contano al netto (spesa - rimborso),
-  // e i rimborsi collegati non vengono sommati doppiamente nelle entrate.
   const {
     monthExpensesTotal,
     monthIncomesTotal,
     monthNetBalance,
-    budgetExpensesMonth,
     expensesDataMonth,
   } = useMemo(() => {
     const monthExps = monthRealTransactions.filter(
@@ -136,7 +153,6 @@ export default function Dashboard({ transactions, settings, appParams = null, br
       if (tipo === "rimborso" && !t.rimborsa_movimento) return true;
       return false;
     });
-    const budgetExps = monthRealTransactions.filter((t) => countsInBudget(t));
 
     const sumMonthExps = monthExps.reduce(
       (acc, curr) => acc + getNetExpenseAmount(curr, refundsMap),
@@ -146,26 +162,44 @@ export default function Dashboard({ transactions, settings, appParams = null, br
       (acc, curr) => acc + Number(curr.amount || 0),
       0
     );
-    const sumBudgetExps = budgetExps.reduce(
-      (acc, curr) => acc + getNetExpenseAmount(curr, refundsMap),
-      0
-    );
 
     return {
       monthExpensesTotal: sumMonthExps,
       monthIncomesTotal: sumMonthIncs,
       monthNetBalance: sumMonthIncs - sumMonthExps,
-      budgetExpensesMonth: sumBudgetExps,
       expensesDataMonth: monthExps,
     };
   }, [monthRealTransactions, refundsMap]);
 
-  const budgetRimanente = monthlyBudget - budgetExpensesMonth;
-  const budgetGiornalieroSostenibile = (budgetRimanente / giorniRimanenti).toFixed(2);
-  const progressPercent = Math.max(
-    0,
-    Math.min((budgetExpensesMonth / monthlyBudget) * 100, 100)
-  );
+  // Calcolo Ritmo Giornaliero: se budget finito (<= 0), mostra "Budget esaurito"
+  const dailyPaceInfo = useMemo(() => {
+    if (monthlyBudget === null || budgetRimanente === null) {
+      return {
+        exhausted: false,
+        mainText: "Da definire",
+        subText: "Imposta il budget in Impostazioni",
+      };
+    }
+    if (budgetRimanente <= 0) {
+      const excess = Math.abs(budgetRimanente);
+      return {
+        exhausted: true,
+        mainText: "Budget esaurito",
+        subText:
+          excess > 0
+            ? `Superato di ${formatCurrency(excess)}`
+            : "Limite mensile raggiunto",
+      };
+    }
+    const perDay = budgetRimanente / giorniRimanenti;
+    return {
+      exhausted: false,
+      mainText: formatCurrency(perDay),
+      subText: isCurrentCalendarMonth
+        ? `Sostenibile per ${giorniRimanenti} gg`
+        : `Media residua su ${ultimoGiornoMese} gg`,
+    };
+  }, [monthlyBudget, budgetRimanente, giorniRimanenti, isCurrentCalendarMonth, ultimoGiornoMese]);
 
   // WIDGET EXTRA: VOTO GIORNATA
   const valutazioneOggi = useMemo(() => {
@@ -184,7 +218,7 @@ export default function Dashboard({ transactions, settings, appParams = null, br
         return acc;
       }, 0);
 
-    const mediaIdeale = monthlyBudget / 30;
+    const mediaIdeale = (monthlyBudget || 0) / 30;
 
     if (spesaNettaOggi <= config.votoSoglie.S)
       return {
@@ -302,16 +336,20 @@ export default function Dashboard({ transactions, settings, appParams = null, br
     return unsubscribe;
   }, [user]);
 
+  const barScalePercent = realPercent !== null ? Math.min(realPercent, 100) : 0;
+
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 pb-10">
+    <div className="space-y-6 animate-in fade-in duration-500 pb-6">
       <div className="flex items-center gap-2.5 px-1">
         <SectionIcon section="soldi" variant={brand?.sectionIcons?.soldi} size={24} color="var(--bc-accent)" />
-        <h2 className="text-2xl font-black text-slate-900 tracking-tight">Soldi — Money Tracker</h2>
+        <h2 className="text-2xl font-black text-slate-900 tracking-tight">
+          {getSectionName(brand, "soldi")}
+        </h2>
       </div>
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 px-1">
         <LastUpdatedBar items={[...transactions, ...subscriptions, settings]} />
         <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-          <SelectTrigger className="w-48 bg-white border border-slate-200 rounded-xl font-bold h-10 shadow-sm capitalize">
+          <SelectTrigger className="w-48 bg-white border border-slate-200 rounded-xl font-bold h-11 shadow-sm capitalize">
             <SelectValue placeholder="Seleziona Mese" />
           </SelectTrigger>
           <SelectContent className="rounded-xl border-none shadow-2xl">
@@ -326,99 +364,94 @@ export default function Dashboard({ transactions, settings, appParams = null, br
 
       {/* HEADER: BILANCIO DEL MESE & DISCIPLINA MENSILE */}
       <div className="space-y-4">
-        <Card className="border-none shadow-2xl bg-slate-900 text-white rounded-[2.5rem] overflow-hidden relative p-8">
-          <div className="absolute top-0 right-0 p-8 opacity-10">
+        <Card className="border-none shadow-2xl bg-slate-900 text-white rounded-[2.5rem] overflow-hidden relative p-6 sm:p-8">
+          <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
             <BarChart3 size={120} />
           </div>
 
           <div className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-6">
             <div>
-              <p className="text-slate-400 text-[10px] font-black uppercase tracking-[0.2em] mb-2 capitalize">
+              <p className="text-slate-400 text-xs font-black uppercase tracking-wider mb-2 capitalize">
                 Bilancio {selectedMonthLabel}
               </p>
               <div className="flex items-baseline gap-2">
                 <span
-                  className={`text-5xl md:text-6xl font-black tracking-tighter ${
+                  data-testid="soldi-bilancio-mese"
+                  className={`text-4xl sm:text-5xl md:text-6xl font-black tracking-tighter ${
                     monthNetBalance >= 0 ? "text-emerald-400" : "text-rose-400"
                   }`}
                 >
-                  {monthNetBalance >= 0 ? "+" : "-"}€
-                  {Math.abs(monthNetBalance).toLocaleString("it-IT", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                  {formatCurrency(monthNetBalance, { showPlus: true })}
                 </span>
               </div>
-              <p className="text-[10px] text-slate-400 font-medium mt-2">
+              <p className="text-xs text-slate-400 font-medium mt-2">
                 Entrate meno uscite nette del mese (esclusi trasferimenti PAC / deposito)
               </p>
             </div>
 
-            <div className="flex gap-6 border-l border-slate-800 pl-6">
+            <div className="flex flex-wrap gap-6 border-t md:border-t-0 md:border-l border-slate-800 pt-4 md:pt-0 md:pl-6">
               <div>
-                <p className="text-slate-500 text-[8px] font-black uppercase mb-1">
+                <p className="text-slate-500 text-xs font-black uppercase mb-1">
                   Uscite {selectedMonthShort}
                 </p>
                 <p className="text-red-400 font-black text-lg">
-                  -€
-                  {monthExpensesTotal.toLocaleString("it-IT", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                  {formatCurrency(-Math.abs(monthExpensesTotal))}
                 </p>
               </div>
               <div>
-                <p className="text-slate-500 text-[8px] font-black uppercase mb-1">
+                <p className="text-slate-500 text-xs font-black uppercase mb-1">
                   Entrate {selectedMonthShort}
                 </p>
                 <p className="text-green-400 font-black text-lg">
-                  +€
-                  {monthIncomesTotal.toLocaleString("it-IT", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                  {formatCurrency(monthIncomesTotal, { showPlus: true })}
                 </p>
               </div>
             </div>
           </div>
 
-          {/* BARRA PROGRESSO (BUDGET UNICO, AL NETTO DEI RIMBORSI E SENZA FUORI BUDGET) */}
-          <div className="mt-10 pt-6 border-t border-slate-800/50">
-            <div className="flex justify-between items-end mb-3">
+          {/* BARRA PROGRESSO (BUDGET UNICO: supporta >100% e allerta visiva) */}
+          <div className="mt-8 pt-6 border-t border-slate-800/50">
+            <div className="flex flex-wrap justify-between items-end gap-2 mb-3">
               <div>
-                <p className="text-slate-400 text-[9px] font-black uppercase tracking-widest mb-1">
+                <p className="text-slate-400 text-xs font-black uppercase tracking-wider mb-1">
                   Disciplina Mensile
                 </p>
-                <p className="text-xs font-bold">
-                  €
-                  {budgetExpensesMonth.toLocaleString("it-IT", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}{" "}
-                  <span className="text-slate-500">spesi su budget di</span> €
-                  {monthlyBudget.toLocaleString("it-IT", {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
-                  })}
+                <p
+                  data-testid="soldi-budget-riepilogo"
+                  className="text-xs sm:text-sm font-bold"
+                >
+                  {formatCurrency(budgetExpensesMonth)}{" "}
+                  <span className="text-slate-500">spesi su budget di</span>{" "}
+                  {formatCurrency(monthlyBudget)}
+                  {isOverBudget && budgetRimanente !== null && (
+                    <span className="ml-2 text-rose-400 font-black">
+                      (+{formatCurrency(Math.abs(budgetRimanente))} oltre il limite)
+                    </span>
+                  )}
                 </p>
               </div>
               <Badge
-                className={`rounded-lg font-black text-[10px] ${
-                  progressPercent > 90 ? "bg-rose-500" : "bg-blue-600"
+                data-testid="soldi-budget-percent"
+                className={`rounded-lg font-black text-xs px-2.5 py-1 ${
+                  isOverBudget || isWarning ? "bg-rose-500 text-white" : "bg-blue-600"
                 }`}
               >
-                {progressPercent.toFixed(0)}% UTILIZZATO
+                {realPercent !== null ? `${realPercent}% UTILIZZATO` : "DA DEFINIRE"}
               </Badge>
             </div>
 
-            <Progress
-              value={progressPercent}
-              className="h-2 bg-slate-800 indicator-blue"
-            />
+            <div className="relative">
+              <Progress
+                value={barScalePercent}
+                className={`h-2.5 bg-slate-800 indicator-blue ${
+                  isOverBudget ? "ring-2 ring-rose-500/60" : ""
+                }`}
+              />
+            </div>
             <style
               dangerouslySetInnerHTML={{
                 __html: `.indicator-blue > div { background-color: ${
-                  progressPercent > 90 ? "#ef4444" : "#3b82f6"
+                  isOverBudget || isWarning ? "#ef4444" : "#3b82f6"
                 } !important; transition: all 0.5s ease; }`,
               }}
             />
@@ -429,8 +462,8 @@ export default function Dashboard({ transactions, settings, appParams = null, br
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <Card className={`${showExtraWidgets ? "md:col-span-2" : "md:col-span-3"} border-none shadow-lg bg-white rounded-[2rem] overflow-hidden`}>
           <CardHeader className="pb-2">
-            <CardTitle className="text-slate-400 text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
-              <History size={14} className="text-blue-500" /> Trend Netto ultimi
+            <CardTitle className="text-slate-400 text-xs font-black uppercase tracking-wider flex items-center gap-2">
+              <History size={15} className="text-blue-500" /> Trend Netto ultimi
               10 giorni
             </CardTitle>
           </CardHeader>
@@ -446,11 +479,12 @@ export default function Dashboard({ transactions, settings, appParams = null, br
                   dataKey="data"
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fontSize: 10, fontWeight: 700, fill: "#94a3b8" }}
+                  tick={{ fontSize: 12, fontWeight: 700, fill: "#94a3b8" }}
                   dy={10}
                 />
                 <YAxis hide domain={["auto", "auto"]} />
                 <Tooltip
+                  formatter={(value) => [formatCurrency(value), "Netto"]}
                   contentStyle={{
                     borderRadius: "16px",
                     border: "none",
@@ -485,11 +519,11 @@ export default function Dashboard({ transactions, settings, appParams = null, br
               {valutazioneOggi.voto}
             </div>
             <h4
-              className={`font-black text-xs uppercase tracking-widest ${valutazioneOggi.color}`}
+              className={`font-black text-xs uppercase tracking-wider ${valutazioneOggi.color}`}
             >
               {valutazioneOggi.label}
             </h4>
-            <p className="text-slate-500 text-[11px] font-medium mt-2 leading-tight">
+            <p className="text-slate-500 text-xs font-medium mt-2 leading-tight">
               {valutazioneOggi.desc}
             </p>
           </Card>
@@ -522,14 +556,14 @@ export default function Dashboard({ transactions, settings, appParams = null, br
               <div className="p-2 bg-white rounded-xl shadow-sm">
                 <Heart className="text-pink-500" size={20} />
               </div>
-              <p className="text-[10px] font-black text-pink-900 uppercase tracking-widest">
+              <p className="text-xs font-black text-pink-900 uppercase tracking-wider">
                 Qualità Spesa
               </p>
             </div>
             <div className="text-4xl font-black text-pink-600">
               {indiceFelicita}%
             </div>
-            <p className="text-[11px] text-pink-700/70 font-medium mt-2 leading-tight uppercase italic">
+            <p className="text-xs text-pink-700/70 font-medium mt-2 leading-tight uppercase italic">
               del budget è andato in ciò che ami.
             </p>
           </Card>
@@ -540,7 +574,7 @@ export default function Dashboard({ transactions, settings, appParams = null, br
             <div className="p-2 bg-white rounded-xl shadow-sm">
               <HelpCircle className="text-slate-600" size={20} />
             </div>
-            <p className="text-[10px] font-black text-slate-900 uppercase tracking-widest">
+            <p className="text-xs font-black text-slate-900 uppercase tracking-wider">
               Dimenticato?
             </p>
           </div>
@@ -548,26 +582,49 @@ export default function Dashboard({ transactions, settings, appParams = null, br
             Hai inserito i rimborsi o i micro-acquisti di oggi?
           </p>
           {suggerimenti.length > 0 && (
-            <div className="mt-4 p-2 bg-white rounded-lg text-[10px] font-bold text-slate-400 uppercase tracking-tighter text-center border border-dashed border-slate-300">
+            <div className="mt-4 p-2.5 bg-white rounded-lg text-xs font-bold text-slate-400 uppercase tracking-tight text-center border border-dashed border-slate-300">
               Esempio: {suggerimenti[0].label}
             </div>
           )}
         </Card>
 
-        <Card className="border-none shadow-lg rounded-[2rem] bg-yellow-50 p-6 border border-yellow-100 flex flex-col justify-center">
+        <Card
+          id="card-ritmo-giornaliero"
+          data-testid="card-ritmo-giornaliero"
+          className={`border-none shadow-lg rounded-[2rem] p-6 border flex flex-col justify-center ${
+            dailyPaceInfo.exhausted
+              ? "bg-rose-50 border-rose-200"
+              : "bg-yellow-50 border-yellow-100"
+          }`}
+        >
           <div className="flex items-center gap-3 mb-2">
-            <Zap className="text-yellow-600" size={20} />
-            <p className="text-[10px] font-black text-yellow-900 uppercase tracking-widest text-center">
+            <Zap
+              className={dailyPaceInfo.exhausted ? "text-rose-500" : "text-yellow-600"}
+              size={20}
+            />
+            <p
+              className={`text-xs font-black uppercase tracking-wider ${
+                dailyPaceInfo.exhausted ? "text-rose-700" : "text-yellow-900"
+              }`}
+            >
               Ritmo Giornaliero
             </p>
           </div>
-          <div className="text-3xl font-black text-yellow-700">
-            €{budgetGiornalieroSostenibile}
+          <div
+            data-testid="ritmo-giornaliero-valore"
+            className={`text-2xl sm:text-3xl font-black ${
+              dailyPaceInfo.exhausted ? "text-rose-600" : "text-yellow-700"
+            }`}
+          >
+            {dailyPaceInfo.mainText}
           </div>
-          <p className="text-[10px] text-yellow-800/60 font-bold uppercase mt-1 tracking-tighter">
-            {isCurrentCalendarMonth
-              ? `Sostenibile per ${giorniRimanenti} gg`
-              : `Media residua su ${ultimoGiornoMese} gg`}
+          <p
+            data-testid="ritmo-giornaliero-sottotitolo"
+            className={`text-xs font-bold uppercase mt-1 tracking-tight ${
+              dailyPaceInfo.exhausted ? "text-rose-600" : "text-yellow-800/70"
+            }`}
+          >
+            {dailyPaceInfo.subText}
           </p>
         </Card>
       </div>
@@ -582,11 +639,11 @@ function QuickStat({ label, value, icon: Icon, color, sub }) {
         <Icon size={20} />
       </div>
       <div>
-        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">
+        <p className="text-xs font-black text-slate-400 uppercase tracking-wider leading-none mb-1">
           {label}
         </p>
         <p className="text-lg font-black text-slate-900">{value}</p>
-        <p className="text-[8px] text-slate-400 font-bold uppercase tracking-tighter">
+        <p className="text-xs text-slate-400 font-bold uppercase tracking-tight">
           {sub}
         </p>
       </div>

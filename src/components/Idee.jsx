@@ -56,7 +56,8 @@ import {
   AlertTriangle,
   FileText,
 } from "lucide-react";
-import { getAuthorName } from "../utils/authUser";
+import { getAuthorName, resolveAuthorDisplay } from "../utils/authUser";
+import { getSectionName } from "../utils/sectionsConfig";
 import LastUpdatedBar from "./LastUpdatedBar";
 import { SectionIcon } from "./BrandIcons";
 import IdeeImporta from "./IdeeImporta";
@@ -880,7 +881,7 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
             <SectionIcon section="idee" variant={brand?.sectionIcons?.idee} size={26} color="var(--bc-accent)" />
-            Idee Condivise
+            {getSectionName(brand, "idee")}
           </h2>
           <p className="text-slate-500 text-xs font-medium mt-1">
             Lista aperta condivisa tra Gioele e Instinct. Tocca una scheda per aprirla e leggerla.
@@ -1061,10 +1062,8 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
               setViewMode("attive");
               setFilterStato("all");
             }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${
-              viewMode === "attive"
-                ? "bg-slate-900 text-white shadow-sm"
-                : "text-slate-500 hover:text-slate-900"
+            className={`min-h-[44px] px-3.5 py-1.5 rounded-lg text-xs font-black transition-all ${
+              viewMode === "attive" ? "bc-tab-active shadow-sm" : "bc-tab-inactive"
             }`}
           >
             Attive ({counts.activeCount})
@@ -1076,10 +1075,8 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
               setViewMode("archivio");
               setFilterStato("all");
             }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 ${
-              viewMode === "archivio"
-                ? "bg-slate-900 text-white shadow-sm"
-                : "text-slate-500 hover:text-slate-900"
+            className={`min-h-[44px] px-3.5 py-1.5 rounded-lg text-xs font-black transition-all flex items-center gap-1.5 ${
+              viewMode === "archivio" ? "bc-tab-active shadow-sm" : "bc-tab-inactive"
             }`}
           >
             <Archive size={12} /> Archivio ({counts.archiveCount})
@@ -1197,34 +1194,27 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
 
       {/* LISTA A SCHEDE IN UNA COLONNA */}
       {ideas.length === 0 ? (
-        <Card className="border-none shadow-xl rounded-[2.5rem] bg-white">
-          <CardContent className="p-10 text-center space-y-4">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-50 text-amber-500 flex items-center justify-center">
-              <Lightbulb size={28} />
-            </div>
-            <div className="space-y-1">
-              <p className="text-base font-black text-slate-900">
-                Nessuna idea ancora salvata
-              </p>
-              <p className="text-xs text-slate-500 max-w-md mx-auto">
-                La lista è aperta: aggiungi la tua prima idea quando vuoi, oppure carica 2 esempi dimostrativi eliminabili con un tocco.
-              </p>
-            </div>
-            <div className="flex flex-wrap justify-center gap-2 pt-2">
+        <Card id="idee-empty-state" className="border border-slate-200 shadow-sm rounded-2xl bg-white">
+          <CardContent className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <p className="text-xs font-bold text-slate-600 flex items-center gap-2">
+              <Lightbulb size={16} className="text-amber-500 shrink-0" />
+              Nessuna idea salvata. Scrivi qui sopra oppure carica 2 esempi.
+            </p>
+            <div className="flex flex-wrap gap-2 shrink-0">
               <Button
                 type="button"
                 onClick={openCreateDialog}
-                className="rounded-xl bg-slate-900 hover:bg-slate-800 text-xs font-bold h-10"
+                className="rounded-xl bg-slate-900 text-xs font-bold min-h-[44px]"
               >
-                <Plus size={14} className="mr-1.5" /> Crea prima idea
+                <Plus size={14} className="mr-1" /> Nuova idea
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 onClick={handleLoadDemoIdeas}
-                className="rounded-xl text-xs font-bold h-10"
+                className="rounded-xl text-xs font-bold min-h-[44px]"
               >
-                <Sparkles size={14} className="mr-1.5 text-amber-500" /> Carica 2 esempi dimostrativi
+                <Sparkles size={14} className="mr-1 text-amber-500" /> Carica 2 esempi
               </Button>
             </div>
           </CardContent>
@@ -1255,7 +1245,7 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
           {filteredIdeas.map((idea) => {
             const isExpanded = Boolean(expandedIds[idea.id]);
             const isUnread = !isIdeaReadBy(idea, currentAuthor);
-            const ideaAuthor = idea.autore || idea.creato_da || "Gioele";
+            const ideaAuthor = resolveAuthorDisplay(idea, user);
             const comments = [...(Array.isArray(idea.commenti) ? idea.commenti : [])].sort(
               (a, b) => toMillis(a.createdAt) - toMillis(b.createdAt)
             );

@@ -33,7 +33,7 @@ import {
   History,
 } from "lucide-react";
 import { getAuthorName } from "../utils/authUser";
-import {
+import { formatCurrency,
   getMonthlyBudget,
   getTransactionDate,
   getTransactionTipo,

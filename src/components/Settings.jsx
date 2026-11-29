@@ -16,6 +16,7 @@ import {
   Download, Upload, AlertTriangle
 } from "lucide-react";
 import { getAuthorName } from '../utils/authUser';
+import { getSectionName } from '../utils/sectionsConfig';
 import { DEFAULT_ACCOUNTS } from '../utils/financeUtils';
 import { needsStep4Migration, runStep4MigrationAndVerify } from '../utils/migrationStep4';
 import {
@@ -221,8 +222,8 @@ export default function Settings({ userId, user, onOpenTab, transactions = [], b
     <div className="space-y-6 animate-in fade-in duration-500 pb-20">
       <header className="flex justify-between items-end">
         <div>
-          <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2"><SectionIcon section="impostazioni" variant={brand?.sectionIcons?.impostazioni} size={24} color="var(--bc-accent)" /> Impostazioni</h2>
-          <p className="text-slate-500 text-sm font-medium">Configura il motore della tua Dashboard</p>
+          <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2"><SectionIcon section="impostazioni" variant={brand?.sectionIcons?.impostazioni} size={24} color="var(--bc-accent)" /> {getSectionName(brand, "impostazioni")}</h2>
+          <p className="text-slate-500 text-xs font-medium">Account: <strong className="text-slate-900">{getAuthorName(activeUser)}</strong></p>
           <LastUpdatedBar items={settings} />
         </div>
         <Button onClick={saveSettings} className="rounded-2xl bg-slate-900 px-6 font-bold h-12">

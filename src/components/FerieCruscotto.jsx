@@ -1,7 +1,7 @@
-import React, { useMemo } from "react";
+import React, { useState, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, Calculator, ChevronDown, ChevronRight } from "lucide-react";
 import { FERIE_CATEGORIES_META } from "../utils/ferieUtils";
 import { computeBancaOreState, formatOre } from "../utils/bancaOreUtils";
 
@@ -20,15 +20,10 @@ const ITALIAN_MONTHS = {
   dicembre: 11,
 };
 
-/**
- * Ricava una data di scadenza stimata dal testo del campo `scadenza` per l'anno selezionato.
- * Gestisce: "31/12 dell'anno", "31/12/2026", "Giugno 2028", ecc.
- */
 function resolveExpiryDate(scadenzaText, selectedYear) {
   const s = String(scadenzaText || "").toLowerCase().trim();
   if (!s || s.includes("nessuna")) return null;
 
-  // Formato DD/MM/YYYY
   const fullMatch = s.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
   if (fullMatch) {
     return new Date(
@@ -41,7 +36,6 @@ function resolveExpiryDate(scadenzaText, selectedYear) {
     );
   }
 
-  // Formato DD/MM (es. "31/12 dell'anno")
   const shortMatch = s.match(/(\d{1,2})\/(\d{1,2})/);
   if (shortMatch) {
     return new Date(
@@ -54,7 +48,6 @@ function resolveExpiryDate(scadenzaText, selectedYear) {
     );
   }
 
-  // Formato "mese YYYY" (es. "giugno 2028") -> ultimo giorno del mese
   for (const [mName, mIdx] of Object.entries(ITALIAN_MONTHS)) {
     const mRegex = new RegExp(`${mName}\\s+(\\d{4})`, "i");
     const m = s.match(mRegex);
@@ -67,9 +60,6 @@ function resolveExpiryDate(scadenzaText, selectedYear) {
   return null;
 }
 
-/**
- * Estrae eventuale limite massimo di riporto dal testo (es. "massimo 5 giorni" -> 5).
- */
 function resolveMaxRiporto(catId, riportoText, configLimiteGiorni) {
   if (catId === "ferie_giorni") {
     return configLimiteGiorni !== null && configLimiteGiorni !== undefined
@@ -93,6 +83,8 @@ function formatQty(val, unita) {
 }
 
 export default function FerieCruscotto({ records = [], config, bancaOreDoc = null, selectedYear }) {
+  const [showHowItWorks, setShowHowItWorks] = useState(false);
+
   const today = useMemo(() => {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -128,7 +120,6 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
         riporto: cat.defaultRiporto,
       };
 
-      // Banca ore: calcolo a differenza e lotti (Step 20)
       if (cat.isBancaOre) {
         return {
           ...cat,
@@ -140,7 +131,6 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
         };
       }
 
-      // Assenze giustificate: solo conteggio eventi
       if (!cat.consuma) {
         const fatti = catRecords.filter((r) => r.stato === "Fatto").length;
         const pianificati = catRecords.filter((r) => r.stato === "Pianificato").length;
@@ -154,7 +144,6 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
         };
       }
 
-      // Categorie a consumo standard
       const rawDot = yearDotazioni[cat.id]?.valore;
       const hasDotazione =
         rawDot !== "" && rawDot !== null && rawDot !== undefined && Number.isFinite(Number(rawDot));
@@ -188,10 +177,15 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
           ? Math.round((dotazione - usato - pianificato + Number.EPSILON) * 100) / 100
           : null;
 
-      // Calcolo avvisi testuali
+      const maxRiporto = resolveMaxRiporto(cat.id, scadObj.riporto, config?.limiteRiportoGiorni);
+
       const warnings = [];
+      let riportoExplanation =
+        maxRiporto !== null
+          ? `Nessun allarme di riporto: il residuo (${formatQty(residuoDopoPianificati, cat.unita)}) non supera il limite di ${maxRiporto} ${cat.unita} al 31/12.`
+          : `Nessun limite numerico di riporto configurato per questa categoria.`;
+
       if (residuoDopoPianificati !== null && residuoDopoPianificati > 0) {
-        // 1. Scadenza entro 2 mesi
         const expiryDate = resolveExpiryDate(scadObj.scadenza, selectedYear);
         if (expiryDate && twoMonthsFromToday && expiryDate >= today && expiryDate <= twoMonthsFromToday) {
           warnings.push(
@@ -209,8 +203,6 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
           );
         }
 
-        // 2. Riporto oltre il massimo consentito (es. ferie in giorni > 5 al 31/12)
-        const maxRiporto = resolveMaxRiporto(cat.id, scadObj.riporto, config?.limiteRiportoGiorni);
         if (maxRiporto !== null && residuoDopoPianificati > maxRiporto) {
           const eccedenza =
             Math.round((residuoDopoPianificati - maxRiporto + Number.EPSILON) * 100) / 100;
@@ -220,6 +212,10 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
               cat.unita
             )} (+${formatQty(eccedenza, cat.unita)} in eccesso).`
           );
+          riportoExplanation = `L'allarme di riporto compare perché il residuo (${formatQty(
+            residuoDopoPianificati,
+            cat.unita
+          )}) supera il massimo riportabile al 31/12 (${maxRiporto} ${cat.unita}), anche se la scadenza finale indicata è "${scadObj.scadenza}".`;
         }
       }
 
@@ -237,12 +233,14 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
         pianificato,
         disponibileOggi,
         residuoDopoPianificati,
+        maxRiporto,
+        riportoExplanation,
         scadenza: scadObj.scadenza,
         riporto: scadObj.riporto,
         warnings,
       };
     });
-  }, [config, yearRecords, selectedYear, today, twoMonthsFromToday, bancaOreState]);
+  }, [config, yearRecords, selectedYear, today, twoMonthsFromToday, bancaOreState, sogliaMesi]);
 
   const allWarnings = useMemo(
     () =>
@@ -263,29 +261,117 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
             Cruscotto Saldi — {selectedYear}
           </CardTitle>
           <p className="text-xs text-slate-500">
-            Riepilogo testuale live dal Registro: Disponibile oggi = Dotazione − Usato • Residuo = Dotazione − Usato − Pianificato.
+            Disponibile oggi = Dotazione − Usato • Residuo = Dotazione − Usato − Pianificato.
           </p>
         </div>
-        {allWarnings.length > 0 ? (
-          <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100 border-none text-[10px] font-black uppercase px-3 py-1">
-            {allWarnings.length} {allWarnings.length === 1 ? "avviso" : "avvisi"}
-          </Badge>
-        ) : (
-          <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-none text-[10px] font-black uppercase px-3 py-1 flex items-center gap-1">
-            <CheckCircle2 size={11} /> Nessun avviso
-          </Badge>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            id="btn-ferie-come-si-calcola"
+            data-testid="btn-ferie-come-si-calcola"
+            type="button"
+            aria-expanded={showHowItWorks}
+            onClick={() => setShowHowItWorks((prev) => !prev)}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-black bc-tab-inactive flex items-center gap-1.5"
+          >
+            <Calculator size={14} />
+            Come si calcola
+            {showHowItWorks ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </button>
+
+          {allWarnings.length > 0 ? (
+            <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100 border-none text-xs font-black uppercase px-3 py-1">
+              {allWarnings.length} {allWarnings.length === 1 ? "avviso" : "avvisi"}
+            </Badge>
+          ) : (
+            <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-none text-xs font-black uppercase px-3 py-1 flex items-center gap-1">
+              <CheckCircle2 size={12} /> Nessun avviso
+            </Badge>
+          )}
+        </div>
       </CardHeader>
 
       <CardContent className="p-5 space-y-4">
+        {/* RIQUADRO COMPRIMIBILE "COME SI CALCOLA" (valori reali e spiegazione regole) */}
+        {showHowItWorks && (
+          <div
+            id="ferie-come-si-calcola"
+            data-testid="ferie-come-si-calcola"
+            className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3 text-xs"
+          >
+            <p className="font-black uppercase text-slate-900 flex items-center gap-1.5">
+              <Calculator size={14} className="text-blue-600" />
+              Come si calcolano i numeri mostrati ({selectedYear})
+            </p>
+            <div className="space-y-2.5 divide-y divide-slate-200">
+              {rows
+                .filter((r) => r.mode === "consumo")
+                .map((r) => (
+                  <div key={r.id} className="pt-2.5 first:pt-0 space-y-1">
+                    <p className="font-black text-slate-900">{r.nome}</p>
+                    <p className="font-mono text-slate-700">
+                      • Dotazione (da Impostazioni): <strong>{formatQty(r.dotazione, r.unita)}</strong>
+                    </p>
+                    <p className="font-mono text-slate-700">
+                      • Usato (righe Registro "{selectedYear}" con stato Fatto):{" "}
+                      <strong>{formatQty(r.usato, r.unita)}</strong>
+                    </p>
+                    <p className="font-mono text-slate-700">
+                      • Pianificato (righe Registro "{selectedYear}" con stato Pianificato):{" "}
+                      <strong>{formatQty(r.pianificato, r.unita)}</strong>
+                    </p>
+                    <p className="font-mono text-slate-700">
+                      • Disponibile oggi = Dotazione − Usato ={" "}
+                      <strong>
+                        {r.dotazione !== null
+                          ? `${r.dotazione} − ${r.usato} = ${formatQty(r.disponibileOggi, r.unita)}`
+                          : "da definire"}
+                      </strong>
+                    </p>
+                    <p className="font-mono text-slate-700">
+                      • Residuo dopo pianificati = Dotazione − Usato − Pianificato ={" "}
+                      <strong>
+                        {r.dotazione !== null
+                          ? `${r.dotazione} − ${r.usato} − ${r.pianificato} = ${formatQty(
+                              r.residuoDopoPianificati,
+                              r.unita
+                            )}`
+                          : "da definire"}
+                      </strong>
+                    </p>
+                    <p className="text-slate-600">
+                      • Scadenza: <strong>{r.scadenza}</strong> | Riporto:{" "}
+                      <strong>{r.riporto}</strong>
+                    </p>
+                    <p className="text-amber-800 font-semibold">{r.riportoExplanation}</p>
+                  </div>
+                ))}
+
+              <div className="pt-2.5 space-y-1">
+                <p className="font-black text-slate-900">Supplementare / Banca ore</p>
+                <p className="font-mono text-slate-700">
+                  • Saldo del momento = Ancora ({formatOre(bancaOreState.ancora.ore)} al{" "}
+                  {bancaOreState.ancora.data}) + Accrediti ({formatOre(bancaOreState.sommaAccrediti)}) − Usi Fatto (
+                  {formatOre(bancaOreState.sommaUsiFatti)}) ={" "}
+                  <strong>{formatOre(bancaOreState.saldoAttuale)}</strong>
+                </p>
+                <p className="font-mono text-slate-700">
+                  • Dopo pianificati = Saldo del momento − Usi Pianificato (
+                  {formatOre(bancaOreState.sommaUsiPianificati)}) ={" "}
+                  <strong>{formatOre(bancaOreState.saldoDopoPianificati)}</strong>
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* BANNER AVVISI TESTUALI IN EVIDENZA */}
         {allWarnings.length > 0 && (
           <div
             role="alert"
             className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-1.5"
           >
-            <p className="text-[10px] font-black uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
-              <AlertTriangle size={13} className="text-amber-600" />
+            <p className="text-xs font-black uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
+              <AlertTriangle size={14} className="text-amber-600" />
               Avvisi scadenze e riporti
             </p>
             {allWarnings.map((w, idx) => (
@@ -330,7 +416,7 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
                     {bo.lotti.map((lot) => (
                       <span key={lot.anno} className="font-semibold text-slate-600">
                         Lotto {lot.anno} (scade {lot.scadenzaLabel}):{" "}
@@ -415,9 +501,9 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
                   <span className="flex items-center gap-1">
-                    <Info size={11} className="text-slate-400" />
+                    <Info size={12} className="text-slate-400" />
                     Scadenza: <strong>{row.scadenza}</strong>
                   </span>
                   {row.warnings.map((w, idx) => (

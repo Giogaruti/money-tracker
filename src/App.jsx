@@ -1,13 +1,19 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { userQuery, userConfigDoc, userCheckinDocId } from "./utils/userScope";
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { userQuery, userConfigDoc } from "./utils/userScope";
 import { auth, db } from './firebase/config';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { collection, query, onSnapshot, orderBy, doc } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { registerSW } from 'virtual:pwa-register';
 import { getAuthorName } from './utils/authUser';
 import { needsStep4Migration, runStep4MigrationAndVerify } from './utils/migrationStep4';
 import { loadOrMigrateAppParams, mergeAppParamsWithDefaults } from './utils/appParamsUtils';
 import { getCachedBrand, loadOrInitBrand, mergeBrandWithDefaults, applyBrandToDocument, cacheBrand } from './utils/brandUtils';
+import {
+  APP_SECTIONS,
+  getAppGroup,
+  getMobilePrimaryNavItems,
+  getAllSectionsList,
+} from './utils/sectionsConfig';
 import { BrandLogo, SectionIcon } from './components/BrandIcons';
 
 // Componenti shadcn
@@ -39,9 +45,7 @@ import Ferie from './components/Ferie';
 import Idee from './components/Idee';
 import Palestra from './components/Palestra';
 import {
-  Wallet, LogOut, LayoutDashboard, Plus, PieChart, Landmark, List,
-  Settings as SettingsIcon, Palmtree, Repeat, ArrowLeft, Upload, Compass,
-  PiggyBank, ClipboardCheck, Scale, FileText, CalendarDays, Lightbulb, Home as HomeIcon, Dumbbell
+  LogOut, Plus, ArrowLeft, Home as HomeIcon, MoreHorizontal, ChevronRight,
 } from 'lucide-react';
 
 const HASH_TO_TAB = {
@@ -113,22 +117,6 @@ function getTabFromHash() {
   return HASH_TO_TAB[hash] || 'home';
 }
 
-const SOLDI_TABS = new Set([
-  'dashboard', 'stato', 'list', 'budget', 'piano', 'checkin',
-  'importa', 'stats', 'abbonamenti', 'patrimonio', 'parita',
-]);
-
-function getAppGroup(tab) {
-  if (tab === 'home') return 'home';
-  if (SOLDI_TABS.has(tab)) return 'soldi';
-  if (tab.startsWith('ferie')) return 'ferie';
-  if (tab.startsWith('idee')) return 'idee';
-  if (tab.startsWith('palestra')) return 'palestra';
-  if (tab === 'vacanze') return 'vacanze';
-  if (tab === 'settings' || tab === 'obiettivi' || tab === 'trofei') return 'impostazioni';
-  return 'home';
-}
-
 export default function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -138,17 +126,18 @@ export default function App() {
   const [brand, setBrand] = useState(() => getCachedBrand());
   const [activeTab, setActiveTabState] = useState(() => getTabFromHash());
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
   const migrationAttemptedRef = useRef(false);
 
   const setActiveTab = (tab) => {
     setActiveTabState(tab);
+    setIsMobileMoreOpen(false);
     const targetHash = TAB_TO_HASH[tab];
     if (targetHash && window.location.hash !== targetHash) {
       window.location.hash = targetHash;
     }
   };
 
-  // Sync con navigazione diretta tramite URL hash (es. #/ferie, #/stato, #/importa, #/checkin)
   useEffect(() => {
     const onHashChange = () => {
       setActiveTabState(getTabFromHash());
@@ -168,12 +157,10 @@ export default function App() {
     },
   });
 
-  // 0. Applica Brand (titolo, favicon, colori CSS variables) immediatamente
   useEffect(() => {
     applyBrandToDocument(brand);
   }, [brand]);
 
-  // 1. Gestione Autenticazione
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
@@ -182,7 +169,6 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  // 2. Fetch Transazioni e Impostazioni (condivisi tra Gioele e Instinct)
   useEffect(() => {
     if (!user) {
       setTransactions([]);
@@ -247,7 +233,6 @@ export default function App() {
     };
   }, [user]);
 
-  // 3. Migrazione automatica non distruttiva Step 4
   useEffect(() => {
     if (!user || transactions.length === 0 || migrationAttemptedRef.current) return;
     const hasLegacy = transactions.some((t) => needsStep4Migration(t));
@@ -260,11 +245,7 @@ export default function App() {
     runStep4MigrationAndVerify()
       .then((report) => {
         if (report.integrityOk) {
-          toast.success(`Migrazione Step 4 completata (${report.migratedCount} movimenti)`, {
-            description: `Verifica OK: ${report.beforeCount} -> ${report.afterCount} movimenti, somma € ${report.beforeSum.toLocaleString('it-IT', { minimumFractionDigits: 2 })} invariata.`,
-          });
-        } else {
-          toast.error("Attenzione: verifica integrità migrazione non superata. Controlla in Impostazioni.");
+          toast.success(`Migrazione Step 4 completata (${report.migratedCount} movimenti)`);
         }
       })
       .catch((err) => {
@@ -272,66 +253,39 @@ export default function App() {
       });
   }, [user, transactions]);
 
-  if (loading) return <div className="h-screen flex items-center justify-center font-medium">Caricamento in corso...</div>;
-  if (!user) return <LoginScreen brand={brand} />;
-
   const currentAuthor = getAuthorName(user);
   const appGroup = getAppGroup(activeTab);
   const isHome = appGroup === 'home';
 
-  const navItemsByGroup = {
-    soldi: [
-      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-      { id: 'list', label: 'Movimenti', icon: List },
-      { id: 'budget', label: 'Budget', icon: PiggyBank },
-      { id: 'piano', label: 'Piano', icon: Compass },
-      { id: 'checkin', label: 'Check-in', icon: ClipboardCheck },
-      { id: 'importa', label: 'Importa', icon: Upload },
-      { id: 'stats', label: 'Analisi', icon: PieChart },
-      { id: 'abbonamenti', label: 'Fissi', icon: Repeat },
-      { id: 'patrimonio', label: 'Conti', icon: Landmark },
-      { id: 'parita', label: 'Parità', icon: Scale },
-      { id: 'stato', label: 'Stato', icon: FileText },
-    ],
-    ferie: [
-      { id: 'ferie', label: 'Registro', icon: CalendarDays },
-      { id: 'ferie_anno', label: 'Vista Anno', icon: CalendarDays },
-      { id: 'ferie_2027', label: 'Piano 2027', icon: Compass },
-      { id: 'ferie_revisione', label: 'Revisione', icon: ClipboardCheck },
-      { id: 'ferie_importa', label: 'Importa', icon: Upload },
-      { id: 'ferie_stato', label: 'Stato', icon: FileText },
-    ],
-    idee: [
-      { id: 'idee', label: 'Lista Idee', icon: Lightbulb },
-      { id: 'idee_importa', label: 'Importa', icon: Upload },
-      { id: 'idee_stato', label: 'Stato', icon: FileText },
-    ],
-    palestra: [
-      { id: 'palestra', label: 'Allenamento', icon: Dumbbell },
-      { id: 'palestra_analisi', label: 'Analisi', icon: PieChart },
-    ],
-    vacanze: [
-      { id: 'vacanze', label: 'Vacanze', icon: Palmtree },
-    ],
-    impostazioni: [
-      { id: 'settings', label: 'Impostazioni', icon: SettingsIcon },
-    ],
-  };
+  const allSections = useMemo(() => getAllSectionsList(brand), [brand]);
+  const mobilePrimaryItems = useMemo(() => getMobilePrimaryNavItems(brand), [brand]);
 
-  const currentNavItems = navItemsByGroup[appGroup] || [];
+  const currentDesktopNavItems = useMemo(() => {
+    const sec = allSections.find((s) => s.group === appGroup);
+    return sec ? sec.subItems : [];
+  }, [allSections, appGroup]);
+
+  const isMobileMoreActive = useMemo(() => {
+    return !mobilePrimaryItems.some((item) => item.group === appGroup);
+  }, [mobilePrimaryItems, appGroup]);
+
+  if (loading) return <div className="h-screen flex items-center justify-center font-medium">Caricamento in corso...</div>;
+  if (!user) return <LoginScreen brand={brand} />;
+
+  const showAddFab = activeTab === 'dashboard' || activeTab === 'list' || activeTab === 'budget';
 
   return (
     <div
       className={`basecamp-theme min-h-screen transition-colors duration-300 ${
-        isHome ? 'pb-10' : 'pb-24 md:pb-0 md:pl-64'
+        isHome ? 'pb-28 md:pb-10' : 'pb-36 md:pb-10 md:pl-64'
       }`}
     >
-      {/* --- HOME: NESSUNA BARRA LATERALE, SOLO TOP BAR PULITA --- */}
-      {isHome ? (
+      {/* --- TOP BAR SU HOME (Desktop e Mobile) --- */}
+      {isHome && (
         <header
           id="app-brand-header"
           data-testid="app-brand-header"
-          className="sticky top-0 z-40 px-5 md:px-10 py-3.5 bg-white border-b flex items-center justify-between"
+          className="sticky top-0 z-40 px-4 md:px-10 py-3 bg-white border-b flex items-center justify-between"
         >
           <div className="flex items-center gap-2.5 text-xl font-black text-slate-900">
             <BrandLogo
@@ -349,19 +303,21 @@ export default function App() {
             <button
               type="button"
               onClick={() => signOut(auth)}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs text-red-500 hover:bg-red-50 rounded-xl transition font-bold"
+              className="hidden md:flex items-center gap-1.5 px-3 py-2 text-xs text-red-500 hover:bg-red-50 rounded-xl transition font-bold"
             >
               <LogOut size={16} /> Logout
             </button>
           </div>
         </header>
-      ) : (
-        /* --- SIDEBAR CONTESTUALE (Desktop) / BOTTOMBAR (Mobile): SOLO LE VOCI DI QUESTA APP --- */
-        <nav className="fixed bottom-0 left-0 w-full bg-white border-t flex justify-around p-3 md:top-0 md:left-0 md:w-64 md:h-full md:flex-col md:justify-start md:border-t-0 md:border-r z-50">
+      )}
+
+      {/* --- SIDEBAR CONTESTUALE SOLO DESKTOP (md:flex) --- */}
+      {!isHome && (
+        <aside className="hidden md:flex fixed top-0 left-0 w-64 h-screen bg-white border-r flex-col justify-between z-50">
           <div
             id="app-brand-header"
             data-testid="app-brand-header"
-            className="hidden md:flex p-6 pb-5 text-xl font-black text-slate-900 items-center gap-2.5"
+            className="flex p-6 pb-4 text-xl font-black text-slate-900 items-center gap-2.5 shrink-0"
           >
             <BrandLogo
               variant={brand.mainIcon}
@@ -372,16 +328,16 @@ export default function App() {
             <span className="tracking-tight truncate">{brand.appName}</span>
           </div>
 
-          <div className="flex md:flex-col gap-1 w-full px-4 overflow-x-auto md:overflow-y-auto">
-            <NavItem
+          <div className="flex-1 overflow-y-auto bc-sidebar-scroll px-4 space-y-1 pb-4">
+            <DesktopNavItem
               icon={HomeIcon}
               label="Home"
               active={false}
               onClick={() => setActiveTab('home')}
             />
-            <div className="hidden md:block my-1.5 border-b border-slate-200" />
-            {currentNavItems.map((item) => (
-              <NavItem
+            <div className="my-2 border-b border-slate-200" />
+            {currentDesktopNavItems.map((item) => (
+              <DesktopNavItem
                 key={item.id}
                 icon={item.icon}
                 label={item.label}
@@ -391,37 +347,216 @@ export default function App() {
             ))}
           </div>
 
-          <div className="hidden md:block px-4 py-2 mt-auto mb-1 text-xs font-bold text-slate-500">
-            Account:{' '}
-            <span className={currentAuthor === 'Instinct' ? 'text-blue-600' : 'text-slate-900'}>
-              {currentAuthor}
-            </span>
-          </div>
+          <div className="mt-auto pt-3 border-t border-slate-200 px-4 pb-4 space-y-2 shrink-0 bg-white">
+            <div
+              id="sidebar-account-info"
+              data-testid="sidebar-account-info"
+              className="px-2 py-1 text-xs font-bold text-slate-500 truncate"
+            >
+              Account:{' '}
+              <span className="text-slate-900 font-black">
+                {currentAuthor}
+              </span>
+            </div>
 
-          <button
-            onClick={() => signOut(auth)}
-            className="hidden md:flex items-center gap-2 p-4 text-red-500 hover:bg-red-50 rounded-xl transition font-bold"
-          >
-            <LogOut size={20} /> Logout
-          </button>
-        </nav>
+            <button
+              type="button"
+              onClick={() => signOut(auth)}
+              className="flex items-center gap-2 w-full px-3 py-2.5 text-xs text-red-500 hover:bg-red-50 rounded-xl transition font-bold"
+            >
+              <LogOut size={18} /> Logout
+            </button>
+          </div>
+        </aside>
       )}
 
+      {/* --- HEADER MOBILE CON LOGO E NOME APP (dentro le singole app) --- */}
+      {!isHome && (
+        <div className="md:hidden sticky top-0 z-40 px-4 py-3 bg-white border-b flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setActiveTab('home')}
+            className="flex items-center gap-2.5 text-lg font-black tracking-tight min-h-[44px]"
+          >
+            <BrandLogo
+              variant={brand.mainIcon}
+              size={28}
+              accentColor={brand.accentColor}
+              bgColor={brand.bgColor}
+            />
+            <span>{brand.appName}</span>
+          </button>
+          <span className="text-xs font-bold text-slate-500">{currentAuthor}</span>
+        </div>
+      )}
+
+      {/* --- BARRA IN BASSO SU MOBILE (IDENTICA OVUNQUE, ANCHE IN HOME: 5 VOCI + ALTRO) --- */}
+      <nav
+        id="mobile-bottom-nav"
+        data-testid="mobile-bottom-nav"
+        aria-label="Navigazione principale mobile"
+        className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t grid grid-cols-6 gap-0.5 px-1 py-1.5 z-50"
+      >
+        {mobilePrimaryItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = appGroup === item.group;
+          return (
+            <button
+              key={item.key}
+              id={`mobile-nav-${item.key}`}
+              data-testid={`mobile-nav-${item.key}`}
+              type="button"
+              onClick={() => setActiveTab(item.tabId)}
+              className={`min-h-[48px] min-w-[44px] px-0.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all ${
+                isActive
+                  ? 'bc-nav-active shadow-sm font-black'
+                  : 'text-slate-600 hover:bg-slate-100 font-bold'
+              }`}
+            >
+              <Icon size={18} strokeWidth={isActive ? 2.5 : 2} />
+              <span className="text-xs leading-tight tracking-tight truncate max-w-full">
+                {item.label}
+              </span>
+            </button>
+          );
+        })}
+
+        <button
+          id="mobile-nav-altro"
+          data-testid="mobile-nav-altro"
+          type="button"
+          onClick={() => setIsMobileMoreOpen(true)}
+          className={`min-h-[48px] min-w-[44px] px-0.5 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all ${
+            isMobileMoreActive || isMobileMoreOpen
+              ? 'bc-nav-active shadow-sm font-black'
+              : 'text-slate-600 hover:bg-slate-100 font-bold'
+          }`}
+        >
+          <MoreHorizontal size={18} strokeWidth={2.5} />
+          <span className="text-xs leading-tight tracking-tight truncate max-w-full">
+            Altro
+          </span>
+        </button>
+      </nav>
+
+      {/* --- PANNELLO "ALTRO" SU MOBILE (tutte le sezioni, sotto-sezioni e account) --- */}
+      <Dialog open={isMobileMoreOpen} onOpenChange={setIsMobileMoreOpen}>
+        <DialogContent
+          id="mobile-altro-drawer"
+          data-testid="mobile-altro-drawer"
+          className="sm:max-w-[440px] max-h-[85vh] overflow-y-auto rounded-[2rem] border-none shadow-2xl bg-white p-5"
+        >
+          <DialogHeader>
+            <DialogTitle className="text-lg font-black">Tutte le sezioni</DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              Scegli una sezione o una sotto-pagina dell'hub.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 pt-2">
+            {/* Home */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('home')}
+              className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl flex items-center justify-between text-xs font-black ${
+                isHome ? 'bc-nav-active' : 'bg-slate-50 text-slate-900'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <HomeIcon size={17} /> Home
+              </span>
+              <ChevronRight size={15} />
+            </button>
+
+            {/* Tutte le 6 sezioni dall'elenco unico */}
+            {allSections.map((sec) => {
+              const isGroupActive = appGroup === sec.group;
+              return (
+                <div
+                  key={sec.key}
+                  className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2"
+                >
+                  <button
+                    type="button"
+                    data-testid={`altro-sec-${sec.key}`}
+                    onClick={() => setActiveTab(sec.defaultTab)}
+                    className={`w-full min-h-[44px] px-3 py-2 rounded-xl flex items-center justify-between text-xs font-black ${
+                      isGroupActive ? 'bc-nav-active' : 'bg-white text-slate-900'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <SectionIcon
+                        section={sec.iconKey}
+                        variant={brand?.sectionIcons?.[sec.iconKey]}
+                        size={17}
+                        color={isGroupActive ? 'currentColor' : 'var(--bc-accent)'}
+                      />
+                      {sec.label}
+                    </span>
+                    <ChevronRight size={15} />
+                  </button>
+
+                  {sec.subItems.length > 1 && (
+                    <div className="grid grid-cols-2 gap-1.5 pt-1">
+                      {sec.subItems.map((sub) => {
+                        const SubIcon = sub.icon;
+                        const subActive = activeTab === sub.id;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            data-testid={`altro-sub-${sub.id}`}
+                            onClick={() => setActiveTab(sub.id)}
+                            className={`min-h-[44px] px-2.5 py-2 rounded-xl flex items-center gap-2 text-xs font-bold text-left ${
+                              subActive ? 'bc-tab-active' : 'bc-tab-inactive'
+                            }`}
+                          >
+                            <SubIcon size={14} className="shrink-0" />
+                            <span className="truncate">{sub.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {/* Account e Logout */}
+            <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-500">
+                Account: <strong className="text-slate-900">{currentAuthor}</strong>
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => signOut(auth)}
+                className="min-h-[44px] rounded-xl text-xs font-bold text-red-500"
+              >
+                <LogOut size={15} className="mr-1.5" /> Logout
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {/* --- FLOATING ACTION BUTTON (FAB) --- */}
-      {(activeTab === 'dashboard' || activeTab === 'list' || activeTab === 'budget') && (
+      {showAddFab && (
         <div
-          className={`fixed bottom-24 right-6 md:bottom-10 md:right-10 animate-in fade-in zoom-in duration-300 transition-all ${
+          className={`fixed bottom-[76px] right-4 md:bottom-10 md:right-10 animate-in fade-in zoom-in duration-300 transition-all ${
             isAddOpen
-            ? 'z-40 scale-90 opacity-0 pointer-events-none'
-            : 'z-[60] scale-100 opacity-100'
+              ? 'z-40 scale-90 opacity-0 pointer-events-none'
+              : 'z-[45] scale-100 opacity-100'
           }`}
         >
           <Button
+            id="btn-fab-aggiungi"
+            data-testid="btn-fab-aggiungi"
             onClick={() => setIsAddOpen(true)}
-            className="h-14 px-6 rounded-full bg-blue-600 hover:bg-blue-700 shadow-2xl flex items-center gap-2 transition-all active:scale-95 group"
+            className="h-12 md:h-14 px-5 md:px-6 rounded-full bg-blue-600 hover:bg-blue-700 shadow-2xl flex items-center gap-2 transition-all active:scale-95 group"
           >
-            <Plus size={24} className="group-hover:rotate-90 transition-transform duration-300" strokeWidth={3} />
-            <span className="font-bold tracking-tight">Aggiungi</span>
+            <Plus size={22} className="group-hover:rotate-90 transition-transform duration-300" strokeWidth={3} />
+            <span className="font-bold tracking-tight text-sm">Aggiungi</span>
           </Button>
         </div>
       )}
@@ -443,29 +578,8 @@ export default function App() {
         </DialogContent>
       </Dialog>
 
-      {/* --- HEADER MOBILE CON LOGO E NOME APP (solo dentro le singole app) --- */}
-      {!isHome && (
-        <div className="md:hidden sticky top-0 z-40 px-5 py-3 bg-white border-b flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => setActiveTab('home')}
-            className="flex items-center gap-2.5 text-lg font-black tracking-tight"
-          >
-            <BrandLogo
-              variant={brand.mainIcon}
-              size={28}
-              accentColor={brand.accentColor}
-              bgColor={brand.bgColor}
-            />
-            <span>{brand.appName}</span>
-          </button>
-          <span className="text-[11px] font-bold text-slate-500">{currentAuthor}</span>
-        </div>
-      )}
-
       {/* --- CONTENUTO PRINCIPALE --- */}
-      <main className="max-w-5xl mx-auto p-5 md:p-10 space-y-8">
-        
+      <main className="max-w-5xl mx-auto p-4 md:p-10 space-y-6 md:space-y-8">
         {activeTab === 'home' && (
           <Home
             transactions={transactions}
@@ -610,36 +724,34 @@ export default function App() {
             />
           </div>
         )}
-
       </main>
       <Toaster position="top-center" richColors />
     </div>
   );
 }
 
-// Componente helper per la navigazione
-function NavItem({ icon: Icon, label, active, onClick }) {
+function DesktopNavItem({ icon: Icon, label, active, onClick }) {
   return (
-    <button 
-      onClick={onClick} 
-      className={`flex flex-col md:flex-row items-center gap-3 p-2.5 rounded-2xl transition-all w-full ${
-        active 
-        ? 'bc-nav-active shadow-lg' 
-        : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex items-center gap-3 p-2.5 rounded-2xl transition-all w-full ${
+        active
+          ? 'bc-nav-active shadow-lg'
+          : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
       }`}
     >
       <Icon size={19} strokeWidth={active ? 2.5 : 2} />
-      <span className="text-[10px] md:text-sm font-bold uppercase tracking-tight">{label}</span>
+      <span className="text-sm font-bold uppercase tracking-tight">{label}</span>
     </button>
   );
 }
 
-// Schermata di Login (Brand dinamico Basecamp)
 function LoginScreen({ brand }) {
   const [email, setEmail] = useState('');
   const [pass, setPass] = useState('');
   const appName = brand?.appName || 'Basecamp';
-  
+
   const handleLogin = (e) => {
     e.preventDefault();
     signInWithEmailAndPassword(auth, email, pass).catch(() =>
@@ -673,32 +785,32 @@ function LoginScreen({ brand }) {
             Accedi al tuo hub personale
           </p>
         </div>
-        
+
         <div className="space-y-4">
           <div className="space-y-1">
-            <label htmlFor="login-email" className="text-[10px] font-black uppercase text-slate-400">
+            <label htmlFor="login-email" className="text-xs font-black uppercase text-slate-400">
               Email
             </label>
-            <input 
+            <input
               id="login-email"
               name="email"
-              type="email" 
-              placeholder="Email" 
-              className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl outline-none transition text-sm font-bold" 
-              onChange={(e) => setEmail(e.target.value)} 
+              type="email"
+              placeholder="Email"
+              className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl outline-none transition text-sm font-bold"
+              onChange={(e) => setEmail(e.target.value)}
             />
           </div>
           <div className="space-y-1">
-            <label htmlFor="login-password" className="text-[10px] font-black uppercase text-slate-400">
+            <label htmlFor="login-password" className="text-xs font-black uppercase text-slate-400">
               Password
             </label>
-            <input 
+            <input
               id="login-password"
               name="password"
-              type="password" 
-              placeholder="Password" 
-              className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl outline-none transition text-sm font-bold" 
-              onChange={(e) => setPass(e.target.value)} 
+              type="password"
+              placeholder="Password"
+              className="w-full p-3.5 bg-slate-50 border border-slate-200 rounded-2xl outline-none transition text-sm font-bold"
+              onChange={(e) => setPass(e.target.value)}
             />
           </div>
           <button

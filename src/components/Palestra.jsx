@@ -41,7 +41,8 @@ import {
   Settings2,
   X,
 } from "lucide-react";
-import { getAuthorName } from "../utils/authUser";
+import { getAuthorName, resolveAuthorDisplay } from "../utils/authUser";
+import { getSectionName } from "../utils/sectionsConfig";
 import LastUpdatedBar from "./LastUpdatedBar";
 import { SectionIcon } from "./BrandIcons";
 import PalestraAnalisi from "./PalestraAnalisi";
@@ -396,7 +397,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
             <SectionIcon section="palestra" variant={brand?.sectionIcons?.palestra} size={26} color="var(--bc-accent)" />
-            Palestra
+            {getSectionName(brand, "palestra")}
           </h2>
           <p className="text-slate-500 text-xs font-medium mt-1">
             Scheda modificabile, registro allenamenti serie per serie e analisi progressione.
@@ -776,9 +777,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
                   type="button"
                   onClick={() => setSelectedTipoId(t.id)}
                   className={`min-h-[44px] px-4 py-2 rounded-2xl text-xs font-black transition-all ${
-                    active
-                      ? "bg-slate-900 text-white shadow-md"
-                      : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+                    active ? "bc-tab-active shadow-md" : "bc-tab-inactive"
                   }`}
                 >
                   {t.nome}
@@ -787,8 +786,30 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
             })}
           </div>
 
+          {/* STATO VUOTO UNICO E COMPATTO SE NON CI SONO ANCORA ALLENAMENTI */}
+          {sortedWorkouts.length === 0 && !isLogOpen && (
+            <Card
+              id="palestra-empty-state"
+              data-testid="palestra-empty-state"
+              className="border border-slate-200 shadow-sm rounded-2xl bg-white"
+            >
+              <CardContent className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                <p className="text-xs font-bold text-slate-600">
+                  Nessun allenamento ancora salvato. Inizia registrando il primo allenamento.
+                </p>
+                <Button
+                  type="button"
+                  onClick={() => openNewWorkoutForm(selectedTipo?.id)}
+                  className="rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-black min-h-[44px] px-4 shrink-0"
+                >
+                  <Plus size={14} className="mr-1.5" /> Registra allenamento
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+
           {/* BLOCCO "ULTIMO GIORNO X" A COLPO D'OCCHIO */}
-          {selectedTipo && (
+          {selectedTipo && sortedWorkouts.length > 0 && (
             <Card
               id="palestra-ultimo-allenamento"
               data-testid="palestra-ultimo-allenamento"
@@ -801,30 +822,40 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
                   </CardTitle>
                   <p className="text-xs text-slate-500">
                     {latestForSelectedTipo
-                      ? `Data: ${formatIsoDateIt(latestForSelectedTipo.data)} • Registrato da ${latestForSelectedTipo.creato_da || "Gioele"}`
-                      : "Nessun allenamento ancora registrato per questo tipo."}
+                      ? `Data: ${formatIsoDateIt(latestForSelectedTipo.data)} • Registrato da ${resolveAuthorDisplay(latestForSelectedTipo, user)}`
+                      : `Nessun allenamento salvato per ${selectedTipo.nome}.`}
                   </p>
                 </div>
                 {latestForSelectedTipo && (
-                  <Badge className="bg-emerald-100 text-emerald-800 border-none text-[10px] font-black">
+                  <Badge className="bg-emerald-100 text-emerald-800 border-none text-xs font-black">
                     {formatIsoDateIt(latestForSelectedTipo.data)}
                   </Badge>
                 )}
               </CardHeader>
               <CardContent className="p-0">
                 {!latestForSelectedTipo ? (
-                  <div className="p-6 text-center text-xs font-bold text-slate-400">
-                    Premi "Registra allenamento" per salvare il primo {selectedTipo.nome}.
+                  <div className="px-5 py-3.5 flex items-center justify-between gap-3 text-xs">
+                    <span className="text-slate-500 font-semibold">
+                      Registra il primo {selectedTipo.nome}.
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => openNewWorkoutForm(selectedTipo.id)}
+                      className="rounded-xl bg-blue-600 text-xs font-black min-h-[44px]"
+                    >
+                      <Plus size={14} className="mr-1" /> Registra
+                    </Button>
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <Table>
                       <TableHeader className="bg-slate-50">
                         <TableRow>
-                          <TableHead className="pl-5 text-[10px] font-black uppercase text-slate-400">
+                          <TableHead className="pl-5 text-xs font-black uppercase text-slate-400">
                             Esercizio
                           </TableHead>
-                          <TableHead className="pr-5 text-[10px] font-black uppercase text-slate-400">
+                          <TableHead className="pr-5 text-xs font-black uppercase text-slate-400">
                             Serie (ripetizioni × carico)
                           </TableHead>
                         </TableRow>
@@ -1136,6 +1167,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
           )}
 
           {/* STORICO ALLENAMENTI SALVATI */}
+          {sortedWorkouts.length > 0 && (
           <Card className="border-none shadow-xl rounded-[2.5rem] bg-white overflow-hidden">
             <CardHeader className="pb-2">
               <CardTitle className="text-base font-black text-slate-900">
@@ -1143,11 +1175,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2.5">
-              {sortedWorkouts.length === 0 ? (
-                <p className="text-center text-slate-400 font-bold text-xs py-6">
-                  Nessun allenamento ancora salvato.
-                </p>
-              ) : (
+              {false ? null : (
                 sortedWorkouts.map((w) => {
                   const doneList = (w.esercizi || []).filter((e) => e.fatto);
                   return (
@@ -1164,7 +1192,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
                             {formatIsoDateIt(w.data)}
                           </Badge>
                           <span className="text-[11px] font-bold text-slate-500">
-                            {doneList.length} esercizi fatti • da {w.creato_da || "Gioele"}
+                            {doneList.length} esercizi fatti • da {resolveAuthorDisplay(w, user)}
                           </span>
                         </div>
                         {w.notaGenerale && (
@@ -1198,6 +1226,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
               )}
             </CardContent>
           </Card>
+          )}
         </div>
       )}
     </div>

@@ -10,7 +10,7 @@ import {
 } from "recharts";
 import { Activity, PieChart as PieIcon, TrendingUp, Palmtree, Target, Radar as RadarIcon, Sparkles } from "lucide-react";
 import LastUpdatedBar from "./LastUpdatedBar";
-import {
+import { formatCurrency,
   getMonthlyBudget,
   getTransactionDate,
   getTransactionTipo,
@@ -234,7 +234,7 @@ export default function AdvancedAnalytics({ transactions, settings }) {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={cashflowData}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: "bold" }} />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fontSize: 12, fontWeight: "bold" }} />
                 <YAxis hide />
                 <RechartsTooltip contentStyle={tooltipStyle} cursor={{ fill: "transparent" }} />
                 <Legend iconType="circle" wrapperStyle={{ fontSize: "12px", fontWeight: "bold" }} />
@@ -255,7 +255,7 @@ export default function AdvancedAnalytics({ transactions, settings }) {
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={dailyTrendData}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: "bold" }} />
+                <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fontSize: 12, fontWeight: "bold" }} />
                 <YAxis hide domain={["auto", "auto"]} />
                 <RechartsTooltip contentStyle={tooltipStyle} />
                 <Line type="monotone" dataKey="Totale" stroke="#f97316" strokeWidth={4} dot={false} activeDot={{ r: 6 }} />
@@ -280,7 +280,7 @@ export default function AdvancedAnalytics({ transactions, settings }) {
                     ))}
                   </Pie>
                   <RechartsTooltip contentStyle={tooltipStyle} />
-                  <Legend iconType="circle" layout="vertical" verticalAlign="middle" align="right" wrapperStyle={{ fontSize: "11px", fontWeight: "bold" }} />
+                  <Legend iconType="circle" layout="vertical" verticalAlign="middle" align="right" wrapperStyle={{ fontSize: "12px", fontWeight: "bold" }} />
                 </PieChart>
               </ResponsiveContainer>
             ) : (
@@ -330,7 +330,7 @@ export default function AdvancedAnalytics({ transactions, settings }) {
             <ResponsiveContainer width="100%" height="100%">
               <RadarChart cx="50%" cy="50%" outerRadius="70%" data={radarData}>
                 <PolarGrid stroke="#f1f5f9" />
-                <PolarAngleAxis dataKey="subject" tick={{ fontSize: 10, fontWeight: "bold", fill: "#94a3b8" }} />
+                <PolarAngleAxis dataKey="subject" tick={{ fontSize: 12, fontWeight: "bold", fill: "#94a3b8" }} />
                 <Radar name="Spesa" dataKey="A" stroke="#6366f1" fill="#6366f1" fillOpacity={0.4} />
                 <RechartsTooltip contentStyle={tooltipStyle} />
               </RadarChart>
@@ -375,7 +375,7 @@ export default function AdvancedAnalytics({ transactions, settings }) {
               <ResponsiveContainer width="100%" height="100%">
                 <ScatterChart margin={{ top: 20, right: 30, bottom: 20, left: -20 }}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis type="number" dataKey="giorno" name="Giorno" domain={[1, 31]} tickCount={10} axisLine={false} tickLine={false} tick={{ fontSize: 10, fontWeight: "bold" }} label={{ value: "Giorno del mese", position: "insideBottom", offset: -10, fontSize: 10, fill: "#94a3b8" }} />
+                  <XAxis type="number" dataKey="giorno" name="Giorno" domain={[1, 31]} tickCount={10} axisLine={false} tickLine={false} tick={{ fontSize: 12, fontWeight: "bold" }} label={{ value: "Giorno del mese", position: "insideBottom", offset: -10, fontSize: 12, fill: "#94a3b8" }} />
                   <YAxis type="number" dataKey="categoriaNum" name="Cat" domain={[0, 8]} hide />
                   <ZAxis type="number" dataKey="importo" range={[50, 800]} name="Importo" />
                   <RechartsTooltip 
@@ -405,3 +405,4 @@ export default function AdvancedAnalytics({ transactions, settings }) {
     </div>
   );
 }
+

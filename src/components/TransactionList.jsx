@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Utensils, Home, Car, ShoppingBag, Heart, Wallet, ArrowDownRight, ArrowUpRight, ArrowLeftRight } from "lucide-react";
-import {
+import { formatCurrency,
   getTransactionTipo,
   getContaNelBudget,
   getLinkedRefundsMap,
@@ -107,3 +107,4 @@ export default function TransactionList({ transactions, allTransactions }) {
     </Card>
   );
 }
+

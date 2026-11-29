@@ -6,7 +6,7 @@ import {
   Zap, Ghost, Coffee, Sparkles, Crown, Gem, Award, Skull, Dices, Moon, ShoppingBag
 } from "lucide-react";
 import LastUpdatedBar from './LastUpdatedBar';
-import { getMonthlyBudget, isInternalTransfer, getTransactionDate } from '../utils/financeUtils';
+import { formatCurrency, getMonthlyBudget, isInternalTransfer, getTransactionDate } from '../utils/financeUtils';
 
 export default function Trofei({ transactions, settings }) {
   const budget = getMonthlyBudget(settings);
@@ -129,3 +129,4 @@ export default function Trofei({ transactions, settings }) {
     </div>
   );
 }
+

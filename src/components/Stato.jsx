@@ -1,3 +1,4 @@
+import { getSectionName } from "../utils/sectionsConfig";
 import React, { useState, useEffect, useMemo } from "react";
 import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
@@ -7,7 +8,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { FileText, Copy, Check } from "lucide-react";
-import {
+import { formatCurrency,
   getMonthlyBudget,
   getTransactionDate,
   getTransactionTipo,

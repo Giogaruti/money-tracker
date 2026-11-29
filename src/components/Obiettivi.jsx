@@ -1,3 +1,4 @@
+import { formatCurrency } from "../utils/financeUtils";
 import React, { useState, useEffect } from 'react';
 import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from '../firebase/config';

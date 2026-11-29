@@ -1,3 +1,4 @@
+import { formatCurrency } from "../utils/financeUtils";
 import React, { useState, useMemo, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -173,8 +174,8 @@ export default function PalestraAnalisi({ workouts = [], onBack }) {
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={rows}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                      <XAxis dataKey="dataLabel" tick={{ fontSize: 10, fontWeight: 700 }} />
-                      <YAxis tick={{ fontSize: 10, fontWeight: 700 }} width={36} />
+                      <XAxis dataKey="dataLabel" tick={{ fontSize: 12, fontWeight: 700 }} />
+                      <YAxis tick={{ fontSize: 12, fontWeight: 700 }} width={36} />
                       <Tooltip />
                       <Line
                         type="monotone"
@@ -246,3 +247,5 @@ export default function PalestraAnalisi({ workouts = [], onBack }) {
     </div>
   );
 }
+
+

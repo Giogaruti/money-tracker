@@ -1,6 +1,7 @@
 import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore";
 import { userQuery, userConfigDoc, userCheckinDocId } from "./userScope";
-import { getAuthorName } from "./authUser";
+import { APP_SECTIONS, SECTION_ORDER } from "./sectionsConfig";
+import { getAuthorName, resolveAuthorDisplay } from "./authUser";
 
 const BRAND_CACHE_KEY = "basecamp_brand_cache_v1";
 
@@ -70,6 +71,14 @@ export function createInitialBrand() {
     textColor: "#eef4f8",
     accentColor: "#2ee6a6",
     mainIcon: "mountain",
+    sectionNames: {
+      soldi: "Soldi",
+      ferie: "Ferie",
+      idee: "Idee",
+      viaggi: "Viaggi",
+      palestra: "Palestra",
+      impostazioni: "Impostazioni",
+    },
     sectionIcons: {
       soldi: "wallet",
       ferie: "sun",
@@ -93,6 +102,10 @@ export function mergeBrandWithDefaults(saved) {
     textColor: saved.textColor || def.textColor,
     accentColor: saved.accentColor || def.accentColor,
     mainIcon: saved.mainIcon || def.mainIcon,
+    sectionNames: {
+      ...def.sectionNames,
+      ...(saved.sectionNames || {}),
+    },
     sectionIcons: {
       ...def.sectionIcons,
       ...(saved.sectionIcons || {}),
@@ -297,7 +310,7 @@ export function formatBrandHistoryLine(brand) {
   if (!brand) return null;
   const latest = Array.isArray(brand.storico) && brand.storico.length > 0 ? brand.storico[0] : null;
   const rawDate = latest?.at || brand.updatedAt;
-  const author = latest?.autore || brand.creato_da || "Gioele";
+  const author = resolveAuthorDisplay(latest?.autore ? { autore_nome: latest.autore } : brand);
   if (!rawDate) return null;
 
   let d = null;

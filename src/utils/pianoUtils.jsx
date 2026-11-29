@@ -1,3 +1,4 @@
+import { formatCurrency } from "./financeUtils";
 import {
   hasParamValue,
   round2,
@@ -28,13 +29,7 @@ export function createInitialPiano() {
 }
 
 export function formatEuro(val) {
-  if (val === null || val === undefined || val === "" || Number.isNaN(Number(val))) {
-    return "da definire";
-  }
-  return `€ ${Number(val).toLocaleString("it-IT", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+  return formatCurrency(val);
 }
 
 function formatDateIt(iso) {
@@ -155,3 +150,4 @@ export function computePianoProjection(pianoData, latestDepositSnapshot, appPara
     missingParams: false,
   };
 }
+

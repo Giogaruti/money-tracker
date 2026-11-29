@@ -1,27 +1,21 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
+import { userQuery, userConfigDoc } from "../utils/userScope";
 import { db } from "../firebase/config";
-import { collection, query, doc, onSnapshot } from "firebase/firestore";
+import { onSnapshot } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
-  Wallet,
-  CalendarDays,
-  Lightbulb,
-  Palmtree,
-  Settings as SettingsIcon,
   ArrowRight,
   Home as HomeIcon,
-  Dumbbell,
 } from "lucide-react";
 import {
-  getMonthlyBudget,
+  formatCurrency,
+  computeMonthlyBudgetStatus,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
-  countsInBudget,
   getLinkedRefundsMap,
   getNetExpenseAmount,
 } from "../utils/financeUtils";
@@ -35,22 +29,13 @@ import { FERIE_CATEGORIES_META, createInitialFerieConfig } from "../utils/ferieU
 import { computeBancaOreState, formatOre } from "../utils/bancaOreUtils";
 import { toMillis } from "../utils/ideeUtils";
 import { formatIsoDateIt } from "../utils/palestraUtils";
+import { APP_SECTIONS, getSectionName } from "../utils/sectionsConfig";
 import { SectionIcon } from "./BrandIcons";
 
 const ITALIAN_MONTHS = {
   gennaio: 0, febbraio: 1, marzo: 2, aprile: 3, maggio: 4, giugno: 5,
   luglio: 6, agosto: 7, settembre: 8, ottobre: 9, novembre: 10, dicembre: 11,
 };
-
-function formatEuro(val) {
-  if (val === null || val === undefined || Number.isNaN(Number(val))) {
-    return "da definire";
-  }
-  return `€ ${Number(val).toLocaleString("it-IT", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-}
 
 function isSubscriptionActiveInMonth(sub, year, monthIdx) {
   if (!sub.endDate) return true;
@@ -183,17 +168,26 @@ export default function Home({
   const oggi = new Date();
   const currentYear = oggi.getFullYear();
   const currentMonthIdx = oggi.getMonth();
-  const currentMonthKey = getCurrentMonthKey();
   const currentMonthLabel = oggi.toLocaleDateString("it-IT", {
     month: "long",
     year: "numeric",
   });
 
   // =========================================================================
-  // 1. SOLDI (MONEY TRACKER)
+  // 1. SOLDI (stessa funzione condivisa di calcolo budget della dashboard Soldi)
   // =========================================================================
   const refundsMap = useMemo(() => getLinkedRefundsMap(transactions), [transactions]);
-  const monthlyBudget = getMonthlyBudget(settings, appParams, currentMonthKey);
+  const budgetStatus = useMemo(
+    () =>
+      computeMonthlyBudgetStatus(
+        transactions,
+        settings,
+        appParams,
+        currentYear,
+        currentMonthIdx
+      ),
+    [transactions, settings, appParams, currentYear, currentMonthIdx]
+  );
 
   const soldiSummary = useMemo(() => {
     const monthTxs = transactions.filter((t) => {
@@ -207,7 +201,6 @@ export default function Home({
       const tipo = getTransactionTipo(t);
       return tipo === "entrata" || (tipo === "rimborso" && !t.rimborsa_movimento);
     });
-    const budgetTxs = monthTxs.filter((t) => !t.vacationId && countsInBudget(t));
 
     const totalOut = monthExpenses.reduce(
       (sum, t) => sum + getNetExpenseAmount(t, refundsMap),
@@ -216,19 +209,6 @@ export default function Home({
     const totalIn = monthIncomes.reduce((sum, t) => sum + Number(t.amount || 0), 0);
     const saldoMese = Math.round((totalIn - totalOut + Number.EPSILON) * 100) / 100;
 
-    const budgetUsato =
-      Math.round(
-        (budgetTxs.reduce((sum, t) => sum + getNetExpenseAmount(t, refundsMap), 0) +
-          Number.EPSILON) *
-          100
-      ) / 100;
-
-    const budgetPct =
-      monthlyBudget && monthlyBudget > 0
-        ? Math.min(999, Math.round((budgetUsato / monthlyBudget) * 100))
-        : null;
-
-    // Prossimo rinnovo fisso non ancora addebitato nel mese
     const pendingSubs = subscriptions
       .filter((s) => isSubscriptionActiveInMonth(s, currentYear, currentMonthIdx))
       .filter((s) => !isSubscriptionChargedInMonth(s, monthExpenses))
@@ -238,16 +218,13 @@ export default function Home({
 
     return {
       hasData: monthTxs.length > 0 || subscriptions.length > 0,
-      monthTxCount: monthTxs.length,
       saldoMese,
-      budgetUsato,
-      budgetPct,
       nextRenewal,
     };
-  }, [transactions, subscriptions, refundsMap, monthlyBudget, currentYear, currentMonthIdx]);
+  }, [transactions, subscriptions, refundsMap, currentYear, currentMonthIdx]);
 
   // =========================================================================
-  // 2. FERIE E BANCA ORE
+  // 2. FERIE
   // =========================================================================
   const ferieConfig = useMemo(
     () => buildFerieConfigFromAppParams(rawFerieConfig, appParams),
@@ -280,7 +257,6 @@ export default function Home({
 
     const boState = computeBancaOreState(bancaOreDoc, ferieRecords);
 
-    // Prossima scadenza in arrivo (categorie con residuo > 0 + lotti banca ore con residuo > 0)
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const candidates = [];
@@ -324,7 +300,7 @@ export default function Home({
   }, [ferieConfig, bancaOreDoc, ferieRecords, currentYear]);
 
   // =========================================================================
-  // 3. IDEE CONDIVISE
+  // 3. IDEE
   // =========================================================================
   const ideeSummary = useMemo(() => {
     const activeIdeas = ideas.filter(
@@ -342,7 +318,7 @@ export default function Home({
   }, [ideas]);
 
   // =========================================================================
-  // 4. VIAGGI PIANIFICATI
+  // 4. VIAGGI
   // =========================================================================
   const viaggiSummary = useMemo(() => {
     const upcoming = plannedTrips.filter(
@@ -378,22 +354,22 @@ export default function Home({
     <div
       id="hub-home-page"
       data-testid="hub-home-page"
-      className="space-y-6 animate-in fade-in duration-500 pb-20"
+      className="space-y-5 animate-in fade-in duration-500"
     >
       {/* HEADER */}
       <header className="space-y-1">
         <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-center gap-2.5">
-          <HomeIcon className="text-blue-600" size={28} />
+          <HomeIcon className="text-blue-600" size={26} />
           Home
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 font-medium">
-          Panoramica rapida di tutte le sezioni dell'hub in sola lettura ({currentMonthLabel}).
+          Panoramica rapida dell'hub ({currentMonthLabel}).
         </p>
       </header>
 
       {/* GRIGLIA CARD: 1 COLONNA SU TELEFONO, 2 SU DESKTOP */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* CARD 1: SOLDI (MONEY TRACKER) */}
+        {/* CARD 1: SOLDI */}
         <Card
           id="home-card-soldi"
           data-testid="home-card-soldi"
@@ -404,14 +380,14 @@ export default function Home({
               <div className="p-2 rounded-xl bg-blue-50 text-blue-600">
                 <SectionIcon section="soldi" variant={secIcons.soldi} size={18} />
               </div>
-              Soldi (Money Tracker)
+              {getSectionName(brand, "soldi")}
             </CardTitle>
             <Button
               id="home-open-soldi"
               data-testid="home-open-soldi"
               type="button"
               variant="outline"
-              onClick={() => onOpenTab("dashboard")}
+              onClick={() => onOpenTab(APP_SECTIONS.soldi.defaultTab)}
               className="min-h-[44px] px-4 rounded-xl text-xs font-black"
             >
               Apri <ArrowRight size={14} className="ml-1.5" />
@@ -432,15 +408,19 @@ export default function Home({
                       soldiSummary.saldoMese >= 0 ? "text-emerald-600" : "text-rose-600"
                     }`}
                   >
-                    {soldiSummary.saldoMese >= 0 ? "+" : ""}
-                    {formatEuro(soldiSummary.saldoMese)}
+                    {formatCurrency(soldiSummary.saldoMese, { showPlus: true })}
                   </span>
                 </div>
                 <div className="flex justify-between items-baseline gap-2 p-2.5 rounded-xl bg-slate-50">
                   <span className="text-slate-500 font-bold">Budget mensile usato</span>
-                  <span data-testid="home-soldi-budget" className="font-black text-slate-900">
-                    {formatEuro(soldiSummary.budgetUsato)} / {formatEuro(monthlyBudget)}
-                    {soldiSummary.budgetPct !== null ? ` (${soldiSummary.budgetPct}%)` : ""}
+                  <span
+                    data-testid="home-soldi-budget"
+                    className={`font-black ${
+                      budgetStatus.isOverBudget ? "text-rose-600" : "text-slate-900"
+                    }`}
+                  >
+                    {formatCurrency(budgetStatus.spent)} / {formatCurrency(budgetStatus.budget)}
+                    {budgetStatus.percent !== null ? ` (${budgetStatus.percent}%)` : ""}
                   </span>
                 </div>
                 <div className="flex justify-between items-baseline gap-2 p-2.5 rounded-xl bg-slate-50">
@@ -451,7 +431,7 @@ export default function Home({
                           soldiSummary.nextRenewal.dayOfMonth
                             ? ` (giorno ${soldiSummary.nextRenewal.dayOfMonth})`
                             : ""
-                        } — ${formatEuro(soldiSummary.nextRenewal.amount)}`
+                        } — ${formatCurrency(soldiSummary.nextRenewal.amount)}`
                       : "Tutti già addebitati"}
                   </span>
                 </div>
@@ -460,7 +440,7 @@ export default function Home({
           </CardContent>
         </Card>
 
-        {/* CARD 2: FERIE E BANCA ORE */}
+        {/* CARD 2: FERIE */}
         <Card
           id="home-card-ferie"
           data-testid="home-card-ferie"
@@ -471,14 +451,14 @@ export default function Home({
               <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600">
                 <SectionIcon section="ferie" variant={secIcons.ferie} size={18} />
               </div>
-              Ferie e banca ore
+              {getSectionName(brand, "ferie")}
             </CardTitle>
             <Button
               id="home-open-ferie"
               data-testid="home-open-ferie"
               type="button"
               variant="outline"
-              onClick={() => onOpenTab("ferie")}
+              onClick={() => onOpenTab(APP_SECTIONS.ferie.defaultTab)}
               className="min-h-[44px] px-4 rounded-xl text-xs font-black"
             >
               Apri <ArrowRight size={14} className="ml-1.5" />
@@ -522,7 +502,7 @@ export default function Home({
           </CardContent>
         </Card>
 
-        {/* CARD 3: IDEE CONDIVISE */}
+        {/* CARD 3: IDEE */}
         <Card
           id="home-card-idee"
           data-testid="home-card-idee"
@@ -533,14 +513,14 @@ export default function Home({
               <div className="p-2 rounded-xl bg-amber-50 text-amber-600">
                 <SectionIcon section="idee" variant={secIcons.idee} size={18} />
               </div>
-              Idee condivise
+              {getSectionName(brand, "idee")}
             </CardTitle>
             <Button
               id="home-open-idee"
               data-testid="home-open-idee"
               type="button"
               variant="outline"
-              onClick={() => onOpenTab("idee")}
+              onClick={() => onOpenTab(APP_SECTIONS.idee.defaultTab)}
               className="min-h-[44px] px-4 rounded-xl text-xs font-black"
             >
               Apri <ArrowRight size={14} className="ml-1.5" />
@@ -563,7 +543,7 @@ export default function Home({
                   </Badge>
                 </div>
                 <div className="p-2.5 rounded-xl bg-slate-50 space-y-1">
-                  <p className="text-[10px] font-black uppercase text-slate-400">
+                  <p className="text-xs font-black uppercase text-slate-400">
                     Ultime 3 aggiunte
                   </p>
                   <ul data-testid="home-idee-ultime" className="space-y-1">
@@ -579,7 +559,7 @@ export default function Home({
           </CardContent>
         </Card>
 
-        {/* CARD 4: VIAGGI PIANIFICATI */}
+        {/* CARD 4: VIAGGI */}
         <Card
           id="home-card-viaggi"
           data-testid="home-card-viaggi"
@@ -590,14 +570,14 @@ export default function Home({
               <div className="p-2 rounded-xl bg-teal-50 text-teal-600">
                 <SectionIcon section="viaggi" variant={secIcons.viaggi} size={18} />
               </div>
-              Viaggi pianificati
+              {getSectionName(brand, "viaggi")}
             </CardTitle>
             <Button
               id="home-open-viaggi"
               data-testid="home-open-viaggi"
               type="button"
               variant="outline"
-              onClick={() => onOpenTab("vacanze")}
+              onClick={() => onOpenTab(APP_SECTIONS.viaggi.defaultTab)}
               className="min-h-[44px] px-4 rounded-xl text-xs font-black"
             >
               Apri <ArrowRight size={14} className="ml-1.5" />
@@ -611,17 +591,17 @@ export default function Home({
             ) : (
               <>
                 <div className="p-2.5 rounded-xl bg-slate-50 space-y-1">
-                  <p className="text-[10px] font-black uppercase text-slate-400">
+                  <p className="text-xs font-black uppercase text-slate-400">
                     Prossimo viaggio in programma
                   </p>
                   <p data-testid="home-viaggi-prossimo" className="text-sm font-black text-slate-900">
                     {viaggiSummary.nextTrip.nome}
                   </p>
                   <p data-testid="home-viaggi-periodo" className="text-xs font-bold text-teal-700">
-                    Periodo: {viaggiSummary.nextTrip.periodo || viaggiSummary.nextTrip.meseTarget || "da definire"}
+                    Periodo: {viaggiSummary.nextTrip.quando || viaggiSummary.nextTrip.periodo || viaggiSummary.nextTrip.meseProiezione || "da definire"}
                   </p>
                 </div>
-                <p className="text-[11px] text-slate-500 font-semibold px-1">
+                <p className="text-xs text-slate-500 font-semibold px-1">
                   {viaggiSummary.count}{" "}
                   {viaggiSummary.count === 1 ? "viaggio attivo" : "viaggi attivi"} in programma
                 </p>
@@ -641,14 +621,14 @@ export default function Home({
               <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
                 <SectionIcon section="palestra" variant={secIcons.palestra} size={18} />
               </div>
-              Palestra
+              {getSectionName(brand, "palestra")}
             </CardTitle>
             <Button
               id="home-open-palestra"
               data-testid="home-open-palestra"
               type="button"
               variant="outline"
-              onClick={() => onOpenTab("palestra")}
+              onClick={() => onOpenTab(APP_SECTIONS.palestra.defaultTab)}
               className="min-h-[44px] px-4 rounded-xl text-xs font-black"
             >
               Apri <ArrowRight size={14} className="ml-1.5" />
@@ -690,7 +670,9 @@ export default function Home({
                 <SectionIcon section="impostazioni" variant={secIcons.impostazioni} size={20} />
               </div>
               <div>
-                <p className="text-base font-black text-slate-900">Impostazioni</p>
+                <p className="text-base font-black text-slate-900">
+                  {getSectionName(brand, "impostazioni")}
+                </p>
                 <p className="text-xs text-slate-500 font-medium">
                   Parametri dell'app, conti, backup JSON/CSV e preferenze.
                 </p>
@@ -701,7 +683,7 @@ export default function Home({
               data-testid="home-open-impostazioni"
               type="button"
               variant="outline"
-              onClick={() => onOpenTab("settings")}
+              onClick={() => onOpenTab(APP_SECTIONS.impostazioni.defaultTab)}
               className="min-h-[44px] px-5 rounded-xl text-xs font-black shrink-0"
             >
               Apri <ArrowRight size={14} className="ml-1.5" />

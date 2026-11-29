@@ -44,6 +44,7 @@ import {
 import { getAuthorName } from "../utils/authUser";
 import LastUpdatedBar from "./LastUpdatedBar";
 import { SectionIcon } from "./BrandIcons";
+import { getSectionName } from "../utils/sectionsConfig";
 import FerieRegistro from "./FerieRegistro";
 import FerieCruscotto from "./FerieCruscotto";
 import FerieBancaOre from "./FerieBancaOre";
@@ -438,9 +439,9 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
             <SectionIcon section="ferie" variant={brand?.sectionIcons?.ferie} size={26} color="var(--bc-accent)" />
-            Ferie e Banca Ore
+            {getSectionName(brand, "ferie")}
           </h2>
-          <p className="text-slate-500 text-xs font-medium mt-1">
+          <p className="hidden md:block text-slate-500 text-xs font-medium mt-1">
             Registro assenze, dotazioni annue, scadenze, orario di lavoro e festività aziendali.
           </p>
           <LastUpdatedBar items={[...records, config]} />
@@ -458,9 +459,45 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
         )}
       </header>
 
-      {/* SELETTORE ANNO + SUB-TAB */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-        <div className="flex items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-100 shadow-sm">
+      {/* SELETTORE ANNO + SUB-TAB (Mobile: barra compatta <=48px; Desktop: schede complete) */}
+      <div className="md:hidden h-12 flex items-center gap-2">
+        <select
+          id="ferie-mobile-year"
+          aria-label="Anno Ferie"
+          value={selectedYear}
+          onChange={(e) => setSelectedYear(e.target.value)}
+          className="h-11 px-3 rounded-xl border border-slate-200 text-xs font-black shrink-0"
+        >
+          {availableYears.map((yr) => (
+            <option key={yr} value={yr}>
+              {yr}
+            </option>
+          ))}
+        </select>
+
+        <select
+          id="ferie-mobile-subtab"
+          data-testid="ferie-mobile-subtab"
+          aria-label="Vista interna Ferie"
+          value={subTab}
+          onChange={(e) => setSubTab(e.target.value)}
+          className="h-11 flex-1 min-w-0 px-3 rounded-xl border border-slate-200 text-xs font-black"
+        >
+          <option value="registro">Registro ({yearRecordsCount})</option>
+          <option value="anno">Vista Anno</option>
+          <option value="piano2027">Piano 2027</option>
+          <option value="revisione">Revisione</option>
+          <option value="importa">Importa</option>
+          <option value="stato">Stato</option>
+          <option value="banca_ore">Banca ore</option>
+          <option value="dotazioni">Dotazioni & Scadenze</option>
+          <option value="orario">Orario & Blocchi</option>
+          <option value="festivita">Festività ({sortedHolidays.length})</option>
+        </select>
+      </div>
+
+      <div className="hidden md:flex flex-row justify-between items-center gap-3">
+        <div className="flex items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-100 shadow-sm shrink-0">
           {availableYears.map((yr) => (
             <button
               key={yr}
@@ -468,8 +505,8 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
               onClick={() => setSelectedYear(yr)}
               className={`px-4 py-2 rounded-xl text-xs font-black transition-all ${
                 selectedYear === yr
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+                  ? "bc-tab-active shadow-sm"
+                  : "bc-tab-inactive"
               }`}
             >
               {yr}
@@ -479,13 +516,13 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
             type="button"
             onClick={handleAddYear}
             title="Aggiungi nuovo anno"
-            className="px-2.5 py-2 rounded-xl text-xs font-black text-slate-400 hover:text-slate-900 hover:bg-slate-50"
+            className="px-2.5 py-2 rounded-xl text-xs font-black bc-tab-inactive"
           >
             <Plus size={14} />
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-100 shadow-sm w-full sm:w-auto">
+        <div className="flex flex-wrap gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-100 shadow-sm">
           {[
             { id: "registro", label: `Registro (${yearRecordsCount})`, icon: ClipboardList },
             { id: "anno", label: "Vista Anno", icon: Grid3X3 },
@@ -505,10 +542,8 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
                 key={tab.id}
                 type="button"
                 onClick={() => setSubTab(tab.id)}
-                className={`flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black transition-all ${
-                  active
-                    ? "bg-slate-900 text-white shadow-sm"
-                    : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+                className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-black transition-all ${
+                  active ? "bc-tab-active shadow-sm" : "bc-tab-inactive"
                 }`}
               >
                 <Icon size={14} />

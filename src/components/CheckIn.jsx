@@ -30,7 +30,7 @@ import {
   Landmark,
 } from "lucide-react";
 import { getAuthorName } from "../utils/authUser";
-import {
+import { formatCurrency,
   getMonthlyBudget,
   getTransactionDate,
   isInternalTransfer,
@@ -82,10 +82,7 @@ function generateFridays(startIso, endIso) {
 }
 
 function formatEuro(val) {
-  return `€ ${Number(val || 0).toLocaleString("it-IT", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+  return formatCurrency(val);
 }
 
 function getCreatedMillis(t) {

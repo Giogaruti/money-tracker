@@ -38,7 +38,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { getAuthorName } from '../utils/authUser';
-import { getTransactionTipo } from '../utils/financeUtils';
+import { formatCurrency, getTransactionTipo } from '../utils/financeUtils';
 import { STEP4_SCHEMA_VERSION } from '../utils/migrationStep4';
 import LastUpdatedBar from './LastUpdatedBar';
 

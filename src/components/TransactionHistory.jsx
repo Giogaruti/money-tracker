@@ -58,7 +58,7 @@ import {
 import { toast } from "sonner";
 import AddTransaction from "./AddTransaction";
 import LastUpdatedBar from "./LastUpdatedBar";
-import {
+import { formatCurrency,
   getAccountsList,
   getTransactionTipo,
   getContaNelBudget,

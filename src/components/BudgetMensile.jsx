@@ -46,7 +46,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { getAuthorName } from "../utils/authUser";
-import {
+import { formatCurrency,
   getMonthlyBudget,
   getTransactionDate,
   getTransactionTipo,
@@ -90,13 +90,7 @@ function createInitialBudgetDoc() {
 }
 
 function formatEuro(val) {
-  if (val === null || val === undefined || val === "" || Number.isNaN(Number(val))) {
-    return "da definire";
-  }
-  return `€ ${Number(val).toLocaleString("it-IT", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+  return formatCurrency(val);
 }
 
 function isSubscriptionActiveInMonth(sub, year, monthIdx) {

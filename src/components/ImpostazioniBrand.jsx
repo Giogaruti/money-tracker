@@ -243,20 +243,43 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
           </div>
         </div>
 
-        {/* ICONE DELLE 6 SEZIONI */}
+        {/* NOMI E ICONE DELLE 6 SEZIONI (unica fonte per Home, barre e titoli) */}
         <div className="space-y-3">
-          <Label className="text-[10px] font-black uppercase text-slate-400">
-            Icone delle sezioni (Home e header di sezione)
+          <Label className="text-xs font-black uppercase text-slate-400">
+            Nomi e icone delle sezioni (Home, barre di navigazione e titoli)
           </Label>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {Object.entries(SECTION_ICON_VARIANTS).map(([secKey, meta]) => {
               const currentVar = form.sectionIcons?.[secKey] || meta.variants[0].id;
+              const currentName = form.sectionNames?.[secKey] ?? meta.label;
               return (
                 <div
                   key={secKey}
-                  className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2"
+                  className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5"
                 >
-                  <p className="text-xs font-black uppercase text-slate-800">{meta.label}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <Label
+                      htmlFor={`brand-sec-name-${secKey}`}
+                      className="text-xs font-black uppercase text-slate-500 shrink-0"
+                    >
+                      Nome sezione
+                    </Label>
+                    <Input
+                      id={`brand-sec-name-${secKey}`}
+                      data-testid={`brand-sec-name-${secKey}`}
+                      value={currentName}
+                      onChange={(e) =>
+                        updateForm((prev) => ({
+                          ...prev,
+                          sectionNames: {
+                            ...(prev.sectionNames || {}),
+                            [secKey]: e.target.value,
+                          },
+                        }))
+                      }
+                      className="h-9 max-w-[190px] bg-white border-slate-200 rounded-xl text-xs font-black"
+                    />
+                  </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {meta.variants.map((v) => {
                       const active = currentVar === v.id;

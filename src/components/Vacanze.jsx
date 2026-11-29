@@ -53,8 +53,10 @@ import {
   ExternalLink,
   Loader2,
 } from "lucide-react";
-import { getAuthorName } from '../utils/authUser';
+import { getAuthorName, resolveAuthorDisplay } from '../utils/authUser';
+import { getSectionName } from '../utils/sectionsConfig';
 import {
+  formatCurrency,
   getTransactionTipo,
   getLinkedRefundsMap,
   getNetExpenseAmount,
@@ -178,10 +180,7 @@ const EMPTY_PLANNED_FORM = {
 };
 
 function formatEuro(val) {
-  return `€ ${Number(val || 0).toLocaleString('it-IT', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+  return formatCurrency(val);
 }
 
 function formatUploadDate(iso) {
@@ -429,7 +428,7 @@ function TripAttachmentsSection({
                         att.uploadedBy === 'Instinct' ? 'text-blue-600' : 'text-slate-600'
                       }
                     >
-                      {att.uploadedBy || 'Gioele'}
+                      {resolveAuthorDisplay({ autore_nome: att.uploadedBy }, user)}
                     </strong>
                   </p>
                 </div>
@@ -831,7 +830,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
       {/* HEADER */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h2 className="text-2xl font-black tracking-tight text-slate-900 flex items-center gap-2"><SectionIcon section="viaggi" variant={brand?.sectionIcons?.viaggi} size={24} color="var(--bc-accent)" /> Vacanze</h2>
+          <h2 className="text-2xl font-black tracking-tight text-slate-900 flex items-center gap-2"><SectionIcon section="viaggi" variant={brand?.sectionIcons?.viaggi} size={24} color="var(--bc-accent)" /> {getSectionName(brand, "viaggi")}</h2>
           <p className="text-slate-500 text-[10px] font-bold uppercase tracking-widest mt-1">
             Viaggi pianificati, documenti allegati, spese reali e consuntivo
           </p>
@@ -867,10 +866,8 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
         <button
           type="button"
           onClick={() => setActiveSubTab('pianificati')}
-          className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all ${
-            activeSubTab === 'pianificati'
-              ? 'bg-slate-900 text-white shadow-sm'
-              : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'
+          className={`flex-1 min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all ${
+            activeSubTab === 'pianificati' ? 'bc-tab-active shadow-sm' : 'bc-tab-inactive'
           }`}
         >
           <Compass size={15} />
@@ -879,10 +876,8 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
         <button
           type="button"
           onClick={() => setActiveSubTab('fatte')}
-          className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all ${
-            activeSubTab === 'fatte'
-              ? 'bg-slate-900 text-white shadow-sm'
-              : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'
+          className={`flex-1 min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-all ${
+            activeSubTab === 'fatte' ? 'bc-tab-active shadow-sm' : 'bc-tab-inactive'
           }`}
         >
           <Palmtree size={15} />

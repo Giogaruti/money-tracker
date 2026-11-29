@@ -46,6 +46,7 @@
 
 === src/App.jsx ===
 import React, { useState, useEffect, useRef } from 'react';
+import { userQuery, userConfigDoc, userCheckinDocId } from "./utils/userScope";
 import { auth, db } from './firebase/config';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { collection, query, onSnapshot, orderBy, doc } from 'firebase/firestore';
@@ -230,15 +231,23 @@ export default function App() {
 
   // 2. Fetch Transazioni e Impostazioni (condivisi tra Gioele e Instinct)
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setTransactions([]);
+      setSettings(null);
+      setAppParams(null);
+      setBrand(getCachedBrand());
+      return;
+    }
 
-    const q = query(collection(db, "transactions"), orderBy("date", "desc"));
+    const q = userQuery(db, "transactions", user.uid);
     const unsubTrans = onSnapshot(q, (snapshot) => {
-      setTransactions(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+      const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+      list.sort((a, b) => (b.date?.seconds || 0) - (a.date?.seconds || 0));
+      setTransactions(list);
     });
 
     let unsubLegacySettings = null;
-    const unsubSharedSettings = onSnapshot(doc(db, "settings", "shared"), (sharedSnap) => {
+    const unsubSharedSettings = onSnapshot(userConfigDoc(db, "settings", user.uid, "shared"), (sharedSnap) => {
       if (sharedSnap.exists()) {
         setSettings(sharedSnap.data());
         if (unsubLegacySettings) {
@@ -254,7 +263,7 @@ export default function App() {
       }
     });
 
-    const unsubAppParams = onSnapshot(doc(db, "settings", "app_params"), (snap) => {
+    const unsubAppParams = onSnapshot(userConfigDoc(db, "settings", user.uid, "app_params"), (snap) => {
       if (snap.exists()) {
         setAppParams(mergeAppParamsWithDefaults(snap.data()));
       } else {
@@ -264,7 +273,7 @@ export default function App() {
       }
     });
 
-    const unsubBrand = onSnapshot(doc(db, "settings", "brand"), (snap) => {
+    const unsubBrand = onSnapshot(userConfigDoc(db, "settings", user.uid, "brand"), (snap) => {
       if (snap.exists()) {
         const merged = mergeBrandWithDefaults(snap.data());
         setBrand(merged);
@@ -752,8 +761,10 @@ function LoginScreen({ brand }) {
   );
 }
 
+
 === src/components/Abbonamenti.jsx ===
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from '../firebase/config';
 import {
   collection,
@@ -936,7 +947,7 @@ export default function Abbonamenti({ transactions = [] }) {
   // 1. Carica rinnovi ricorrenti da Firestore
   useEffect(() => {
     if (!user) return;
-    const q = query(collection(db, "subscriptions"));
+    const q = userQuery(db, "subscriptions", user.uid);
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setSubscriptions(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
       setLoadedSubs(true);
@@ -950,7 +961,7 @@ export default function Abbonamenti({ transactions = [] }) {
     seedCheckedRef.current = true;
 
     const runSeedIfNeeded = async () => {
-      const seedRef = doc(db, "settings", "fissi_seed_step7");
+      const seedRef = userConfigDoc(db, "settings", user.uid, "fissi_seed_step7");
       const seedSnap = await getDoc(seedRef);
       if (seedSnap.exists()) return;
 
@@ -968,7 +979,7 @@ export default function Abbonamenti({ transactions = [] }) {
           await addDoc(collection(db, "subscriptions"), {
             ...item,
             userId: user.uid,
-            creato_da: author,
+            creato_da: user.uid, autore_nome: author,
             createdAt: now,
             updatedAt: now,
           });
@@ -979,7 +990,7 @@ export default function Abbonamenti({ transactions = [] }) {
       await setDoc(seedRef, {
         seededAt: now,
         addedCount,
-        creato_da: author,
+        creato_da: user.uid, autore_nome: author,
       });
 
       if (addedCount > 0) {
@@ -1110,7 +1121,7 @@ export default function Abbonamenti({ transactions = [] }) {
       matchText: (form.matchText || '').trim(),
       cycle: form.cycle || 'mensile',
       userId: editingSub?.userId || user.uid,
-      creato_da: editingSub?.creato_da || getAuthorName(user),
+      creato_da: editingSub?.creato_da || user.uid, autore_nome: editingSub?.autore_nome || getAuthorName(user),
       updatedAt: now,
     };
 
@@ -1473,6 +1484,8 @@ export default function Abbonamenti({ transactions = [] }) {
   );
 }
 
+
+
 === src/components/AddTransaction.jsx ===
 import React, { useState, useEffect, useMemo } from 'react';
 import { db } from '../firebase/config';
@@ -1696,7 +1709,7 @@ export default function AddTransaction({
       rimborsa_movimento: tipo === 'rimborso' && rimborsaMovimento ? rimborsaMovimento : null,
       nota: (nota || '').trim(),
       userId: editData?.userId || user.uid,
-      creato_da: editData?.creato_da || getAuthorName(user),
+      creato_da: editData?.creato_da || user.uid, autore_nome: editData?.autore_nome || getAuthorName(user),
       updatedAt: now,
       schemaVersion: STEP4_SCHEMA_VERSION,
     };
@@ -2032,6 +2045,8 @@ export default function AddTransaction({
     </Card>
   );
 }
+
+
 
 === src/components/AdvancedAnalytics.jsx ===
 import React, { useState, useMemo } from "react";
@@ -2722,6 +2737,7 @@ function getDefaultVariant(section) {
 
 === src/components/BudgetMensile.jsx ===
 import React, { useState, useEffect, useMemo } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import {
   doc,
@@ -2890,7 +2906,7 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
 
   useEffect(() => {
     if (!user) return;
-    const unsubBudget = onSnapshot(doc(db, "settings", "budget_mensile"), (snap) => {
+    const unsubBudget = onSnapshot(userConfigDoc(db, "settings", user.uid, "budget_mensile"), (snap) => {
       const defaults = createInitialBudgetDoc();
       if (snap.exists()) {
         const data = snap.data();
@@ -2911,7 +2927,7 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
       setLoading(false);
     });
 
-    const unsubSubs = onSnapshot(query(collection(db, "subscriptions")), (snap) => {
+    const unsubSubs = onSnapshot(userQuery(db, "subscriptions", user.uid), (snap) => {
       setSubscriptions(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
@@ -3187,14 +3203,14 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
     const now = Timestamp.now();
     const author = getAuthorName(user);
     await setDoc(
-      doc(db, "settings", "budget_mensile"),
-      { ...budgetDoc, busteExtra: nextList, creato_da: author, updatedAt: now },
+      userConfigDoc(db, "settings", user.uid, "budget_mensile"),
+      { ...budgetDoc, busteExtra: nextList, creato_da: user.uid, autore_nome: author, updatedAt: now },
       { merge: true }
     );
     if (appParams) {
       await setDoc(
-        doc(db, "settings", "app_params"),
-        { budget: { ...(appParams.budget || {}), busteExtra: nextList }, creato_da: author, updatedAt: now },
+        userConfigDoc(db, "settings", user.uid, "app_params"),
+        { budget: { ...(appParams.budget || {}), busteExtra: nextList }, creato_da: user.uid, autore_nome: author, updatedAt: now },
         { merge: true }
       );
     }
@@ -3208,14 +3224,14 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
     const now = Timestamp.now();
     const author = getAuthorName(user);
     await setDoc(
-      doc(db, "settings", "budget_mensile"),
-      { ...budgetDoc, busteExtra: nextList, creato_da: author, updatedAt: now },
+      userConfigDoc(db, "settings", user.uid, "budget_mensile"),
+      { ...budgetDoc, busteExtra: nextList, creato_da: user.uid, autore_nome: author, updatedAt: now },
       { merge: true }
     );
     if (appParams) {
       await setDoc(
-        doc(db, "settings", "app_params"),
-        { budget: { ...(appParams.budget || {}), busteExtra: nextList }, creato_da: author, updatedAt: now },
+        userConfigDoc(db, "settings", user.uid, "app_params"),
+        { budget: { ...(appParams.budget || {}), busteExtra: nextList }, creato_da: user.uid, autore_nome: author, updatedAt: now },
         { merge: true }
       );
     }
@@ -3227,8 +3243,8 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
     setSaving(true);
     try {
       await setDoc(
-        doc(db, "settings", "budget_mensile"),
-        { ...budgetDoc, creato_da: getAuthorName(user), updatedAt: Timestamp.now() },
+        userConfigDoc(db, "settings", user.uid, "budget_mensile"),
+        { ...budgetDoc, creato_da: user.uid, autore_nome: getAuthorName(user), updatedAt: Timestamp.now() },
         { merge: true }
       );
       toast.success("Budget mensile e note salvati!");
@@ -3556,6 +3572,8 @@ function MetricBox({ label, value, sub, accent = "text-white" }) {
     </div>
   );
 }
+
+
 
 
 === src/components/BulkImport.jsx ===
@@ -3904,7 +3922,7 @@ export default function BulkImport({ transactions = [], settings = null }) {
             rimborsa_movimento: null,
             nota: "",
             userId: user.uid,
-            creato_da: author,
+            creato_da: user.uid, autore_nome: author,
             createdAt: now,
             updatedAt: now,
             schemaVersion: STEP4_SCHEMA_VERSION,
@@ -4231,8 +4249,11 @@ export default function BulkImport({ transactions = [], settings = null }) {
   );
 }
 
+
+
 === src/components/CheckIn.jsx ===
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import {
   collection,
@@ -4363,15 +4384,17 @@ export default function CheckIn({ transactions = [], settings = null }) {
   // Carica check-in e conti da Firestore
   useEffect(() => {
     if (!user) return;
-    const unsubCheckins = onSnapshot(query(collection(db, "checkins")), (snap) => {
+    const unsubCheckins = onSnapshot(userQuery(db, "checkins", user.uid), (snap) => {
       const map = {};
       snap.docs.forEach((d) => {
-        map[d.id] = { id: d.id, ...d.data() };
+        const data = d.data();
+        const key = data.data || d.id;
+        map[key] = { id: d.id, ...data };
       });
       setSavedCheckins(map);
     });
 
-    const unsubAccounts = onSnapshot(query(collection(db, "pacs")), (snap) => {
+    const unsubAccounts = onSnapshot(userQuery(db, "pacs", user.uid), (snap) => {
       setAccounts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
@@ -4538,7 +4561,7 @@ export default function CheckIn({ transactions = [], settings = null }) {
       amount: amountNum,
       date: dateIso,
       nota: "Aggiornato dal Check-in del venerdì",
-      creato_da: author,
+      creato_da: user.uid, autore_nome: author,
       createdAt: now,
     };
 
@@ -4546,7 +4569,7 @@ export default function CheckIn({ transactions = [], settings = null }) {
       const existingSnaps = Array.isArray(matched.saldi_reali) ? matched.saldi_reali : [];
       await updateDoc(doc(db, "pacs", matched.id), {
         saldi_reali: [newSnap, ...existingSnaps],
-        creato_da: author,
+        creato_da: user.uid, autore_nome: author,
         updatedAt: now,
       });
       return matched.nome;
@@ -4558,7 +4581,7 @@ export default function CheckIn({ transactions = [], settings = null }) {
         tassoAnnuo: defaultTipo === "Conto Deposito" ? 0.02 : 0,
         saldi_reali: [newSnap],
         userId: user.uid,
-        creato_da: author,
+        creato_da: user.uid, autore_nome: author,
         createdAt: now,
         updatedAt: now,
       });
@@ -4605,12 +4628,12 @@ export default function CheckIn({ transactions = [], settings = null }) {
         budgetMeseSnapshot: budgetSnap.budget,
         spesoMeseTesto: budgetSnap.text,
         userId: savedCheckins[docId]?.userId || user.uid,
-        creato_da: author,
+        creato_da: user.uid, autore_nome: author,
         createdAt: savedCheckins[docId]?.createdAt || now,
         updatedAt: now,
       };
 
-      await setDoc(doc(db, "checkins", docId), payload, { merge: true });
+      await setDoc(doc(db, "checkins", userCheckinDocId(user.uid, docId)), payload, { merge: true });
 
       // Aggiorna le istantanee dei Conti per ogni saldo compilato
       const updatedAccounts = [];
@@ -5248,8 +5271,11 @@ export default function CheckIn({ transactions = [], settings = null }) {
   );
 }
 
+
+
 === src/components/Dashboard.jsx ===
 import React, { useMemo, useState, useEffect } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import {
@@ -5543,7 +5569,7 @@ export default function Dashboard({ transactions, settings, appParams = null, br
 
   useEffect(() => {
     if (!user) return;
-    const q = query(collection(db, "subscriptions"));
+    const q = userQuery(db, "subscriptions", user.uid);
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setSubscriptions(
         snapshot.docs.map((d) => ({ id: d.id, ...d.data() }))
@@ -5847,6 +5873,7 @@ function QuickStat({ label, value, icon: Icon, color, sub }) {
 
 === src/components/Ferie.jsx ===
 import React, { useState, useEffect, useMemo } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import {
   doc,
@@ -5994,7 +6021,7 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
 
   useEffect(() => {
     if (!user) return;
-    const unsubConfig = onSnapshot(doc(db, "ferie_config", "main"), (snap) => {
+    const unsubConfig = onSnapshot(userConfigDoc(db, "ferie_config", user.uid), (snap) => {
       const defaults = createInitialFerieConfig();
       if (snap.exists()) {
         const data = snap.data();
@@ -6024,11 +6051,11 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
       setLoading(false);
     });
 
-    const unsubRegistro = onSnapshot(query(collection(db, "ferie_registro")), (snap) => {
+    const unsubRegistro = onSnapshot(userQuery(db, "ferie_registro", user.uid), (snap) => {
       setRecords(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
-    const unsubBancaOre = onSnapshot(doc(db, "ferie_banca_ore", "main"), (snap) => {
+    const unsubBancaOre = onSnapshot(userConfigDoc(db, "ferie_banca_ore", user.uid), (snap) => {
       const defaults = createInitialBancaOreDoc();
       if (snap.exists()) {
         const data = snap.data();
@@ -6257,10 +6284,10 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
       const now = Timestamp.now();
       const author = getAuthorName(user);
       await setDoc(
-        doc(db, "ferie_config", "main"),
+        userConfigDoc(db, "ferie_config", user.uid),
         {
           ...config,
-          creato_da: author,
+          creato_da: user.uid, autore_nome: author,
           updatedAt: now,
         },
         { merge: true }
@@ -7362,6 +7389,7 @@ export default function FerieAnno({
 
 === src/components/FerieBancaOre.jsx ===
 import React, { useState, useMemo } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import { doc, setDoc, collection, addDoc, Timestamp } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
@@ -7452,7 +7480,7 @@ export default function FerieBancaOre({ bancaOreDoc, records = [] }) {
     try {
       const now = Timestamp.now();
       await setDoc(
-        doc(db, "ferie_banca_ore", "main"),
+        userConfigDoc(db, "ferie_banca_ore", user.uid),
         {
           ...bancaOreDoc,
           ancora: {
@@ -7462,7 +7490,7 @@ export default function FerieBancaOre({ bancaOreDoc, records = [] }) {
             nota: "Saldo di partenza ancorato",
           },
           ordineScalo,
-          creato_da: getAuthorName(user),
+          creato_da: user.uid, autore_nome: getAuthorName(user),
           updatedAt: now,
         },
         { merge: true }
@@ -7495,17 +7523,17 @@ export default function FerieBancaOre({ bancaOreDoc, records = [] }) {
         ore: parsedOre,
         lottoAnno: Number(newAccData.slice(0, 4)) || 2026,
         nota: newAccNota.trim(),
-        creato_da: author,
+        creato_da: user.uid, autore_nome: author,
       };
       const existing = Array.isArray(bancaOreDoc?.accrediti)
         ? bancaOreDoc.accrediti
         : [];
       await setDoc(
-        doc(db, "ferie_banca_ore", "main"),
+        userConfigDoc(db, "ferie_banca_ore", user.uid),
         {
           ...bancaOreDoc,
           accrediti: [entry, ...existing],
-          creato_da: author,
+          creato_da: user.uid, autore_nome: author,
           updatedAt: now,
         },
         { merge: true }
@@ -7531,11 +7559,11 @@ export default function FerieBancaOre({ bancaOreDoc, records = [] }) {
       : [];
     const nextList = existing.filter((a) => a.id !== acc.id);
     await setDoc(
-      doc(db, "ferie_banca_ore", "main"),
+      userConfigDoc(db, "ferie_banca_ore", user.uid),
       {
         ...bancaOreDoc,
         accrediti: nextList,
-        creato_da: getAuthorName(user),
+        creato_da: user.uid, autore_nome: getAuthorName(user),
         updatedAt: Timestamp.now(),
       },
       { merge: true }
@@ -7558,17 +7586,17 @@ export default function FerieBancaOre({ bancaOreDoc, records = [] }) {
           ore: alignPreview.absDiff,
           lottoAnno: Number(targetDate.slice(0, 4)) || 2026,
           nota: `Allineamento al cartellino (da ${state.saldoAttuale} a ${alignPreview.target})`,
-          creato_da: author,
+          creato_da: user.uid, autore_nome: author,
         };
         const existing = Array.isArray(bancaOreDoc?.accrediti)
           ? bancaOreDoc.accrediti
           : [];
         await setDoc(
-          doc(db, "ferie_banca_ore", "main"),
+          userConfigDoc(db, "ferie_banca_ore", user.uid),
           {
             ...bancaOreDoc,
             accrediti: [entry, ...existing],
-            creato_da: author,
+            creato_da: user.uid, autore_nome: author,
             updatedAt: now,
           },
           { merge: true }
@@ -7589,7 +7617,7 @@ export default function FerieBancaOre({ bancaOreDoc, records = [] }) {
           voce: "Rettifica allineamento cartellino",
           nota: `Saldo app ${state.saldoAttuale}h -> cartellino ${alignPreview.target}h`,
           userId: user.uid,
-          creato_da: author,
+          creato_da: user.uid, autore_nome: author,
           createdAt: now,
           updatedAt: now,
         });
@@ -7981,6 +8009,8 @@ export default function FerieBancaOre({ bancaOreDoc, records = [] }) {
     </div>
   );
 }
+
+
 
 === src/components/FerieCruscotto.jsx ===
 import React, { useMemo } from "react";
@@ -8423,6 +8453,7 @@ export default function FerieCruscotto({ records = [], config, bancaOreDoc = nul
 
 === src/components/FerieImporta.jsx ===
 import React, { useState, useMemo } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import { collection, doc, setDoc, writeBatch, Timestamp } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
@@ -8702,7 +8733,7 @@ export default function FerieImporta({
             voce: r.voce,
             nota: r.nota,
             userId: user.uid,
-            creato_da: author,
+            creato_da: user.uid, autore_nome: author,
             createdAt: now,
             updatedAt: now,
           });
@@ -8795,15 +8826,15 @@ export default function FerieImporta({
         ore: r.ore,
         lottoAnno: r.lottoAnno || Number(r.data.slice(0, 4)),
         nota: r.nota,
-        creato_da: author,
+        creato_da: user.uid, autore_nome: author,
       }));
 
       await setDoc(
-        doc(db, "ferie_banca_ore", "main"),
+        userConfigDoc(db, "ferie_banca_ore", user.uid),
         {
           ...bancaOreDoc,
           accrediti: [...newEntries, ...existing],
-          creato_da: author,
+          creato_da: user.uid, autore_nome: author,
           updatedAt: now,
         },
         { merge: true }
@@ -9272,8 +9303,11 @@ export default function FerieImporta({
   );
 }
 
+
+
 === src/components/FeriePiano2027.jsx ===
 import React, { useState, useEffect, useMemo } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import {
   doc,
@@ -9416,7 +9450,7 @@ export default function FeriePiano2027({ config }) {
 
   useEffect(() => {
     if (!user) return;
-    const unsub = onSnapshot(doc(db, "ferie_piano_2027", "main"), (snap) => {
+    const unsub = onSnapshot(userConfigDoc(db, "ferie_piano_2027", user.uid), (snap) => {
       if (snap.exists() && Array.isArray(snap.data().periodi)) {
         setSavedPeriods(snap.data().periodi);
         if (!isWhatIf) {
@@ -9556,10 +9590,10 @@ export default function FeriePiano2027({ config }) {
     setSaving(true);
     try {
       await setDoc(
-        doc(db, "ferie_piano_2027", "main"),
+        userConfigDoc(db, "ferie_piano_2027", user.uid),
         {
           periodi: savedPeriods,
-          creato_da: getAuthorName(user),
+          creato_da: user.uid, autore_nome: getAuthorName(user),
           updatedAt: Timestamp.now(),
         },
         { merge: true }
@@ -9597,7 +9631,7 @@ export default function FeriePiano2027({ config }) {
           voce: period.nome,
           nota: period.nota || "Confermato da Piano 2027",
           userId: user.uid,
-          creato_da: author,
+          creato_da: user.uid, autore_nome: author,
           createdAt: now,
           updatedAt: now,
         });
@@ -9893,6 +9927,8 @@ export default function FeriePiano2027({ config }) {
     </div>
   );
 }
+
+
 
 
 === src/components/FerieRegistro.jsx ===
@@ -10239,7 +10275,7 @@ export default function FerieRegistro({
         voce: (form.voce || "").trim(),
         nota: finalNota,
         userId: user.uid,
-        creato_da: author,
+        creato_da: user.uid, autore_nome: author,
         updatedAt: now,
       };
 
@@ -10267,7 +10303,7 @@ export default function FerieRegistro({
     try {
       await updateDoc(doc(db, "ferie_registro", rec.id), {
         stato: "Fatto",
-        creato_da: getAuthorName(user),
+        creato_da: user.uid, autore_nome: getAuthorName(user),
         updatedAt: Timestamp.now(),
       });
       toast.success(`"${rec.voce || getCategoryShortLabel(rec.categoria)}" segnato come Fatto`);
@@ -10769,8 +10805,11 @@ export default function FerieRegistro({
 }
 
 
+
+
 === src/components/FerieRevisione.jsx ===
 import React, { useState, useMemo } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import { doc, setDoc, collection, addDoc, Timestamp } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
@@ -10966,17 +11005,17 @@ export default function FerieRevisione({
           ore: alignPreview.absDiff,
           lottoAnno: Number(targetDate.slice(0, 4)) || 2026,
           nota: `Revisione quindicinale — allineamento cartellino (da ${bancaOreState.saldoAttuale} a ${alignPreview.target})`,
-          creato_da: author,
+          creato_da: user.uid, autore_nome: author,
         };
         const existing = Array.isArray(bancaOreDoc?.accrediti)
           ? bancaOreDoc.accrediti
           : [];
         await setDoc(
-          doc(db, "ferie_banca_ore", "main"),
+          userConfigDoc(db, "ferie_banca_ore", user.uid),
           {
             ...bancaOreDoc,
             accrediti: [entry, ...existing],
-            creato_da: author,
+            creato_da: user.uid, autore_nome: author,
             updatedAt: now,
           },
           { merge: true }
@@ -10998,7 +11037,7 @@ export default function FerieRevisione({
           voce: "Rettifica allineamento cartellino (revisione)",
           nota: `Saldo app ${bancaOreState.saldoAttuale}h -> cartellino ${alignPreview.target}h`,
           userId: user.uid,
-          creato_da: author,
+          creato_da: user.uid, autore_nome: author,
           createdAt: now,
           updatedAt: now,
         });
@@ -11312,8 +11351,11 @@ export default function FerieRevisione({
 }
 
 
+
+
 === src/components/FerieStato.jsx ===
 import React, { useState, useMemo, useRef } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import { doc, setDoc, collection, writeBatch, Timestamp } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
@@ -11598,16 +11640,16 @@ export default function FerieStato({
 
       if (parsed.config) {
         await setDoc(
-          doc(db, "ferie_config", "main"),
-          { ...parsed.config, creato_da: author, updatedAt: now },
+          userConfigDoc(db, "ferie_config", user.uid),
+          { ...parsed.config, creato_da: user.uid, autore_nome: author, updatedAt: now },
           { merge: true }
         );
       }
 
       if (parsed.bancaOreDoc) {
         await setDoc(
-          doc(db, "ferie_banca_ore", "main"),
-          { ...parsed.bancaOreDoc, creato_da: author, updatedAt: now },
+          userConfigDoc(db, "ferie_banca_ore", user.uid),
+          { ...parsed.bancaOreDoc, creato_da: user.uid, autore_nome: author, updatedAt: now },
           { merge: true }
         );
       }
@@ -11737,8 +11779,11 @@ export default function FerieStato({
   );
 }
 
+
+
 === src/components/Home.jsx ===
 import React, { useState, useEffect, useMemo } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import { collection, query, doc, onSnapshot } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
@@ -11856,35 +11901,57 @@ export default function Home({
   useEffect(() => {
     if (!user) return;
 
-    const unsubSubs = onSnapshot(query(collection(db, "subscriptions")), (snap) => {
-      setSubscriptions(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
+    const onErr = (label) => (err) => {
+      console.error(`[Home listener ${label}] uid=${user.uid}:`, err.code, err.message);
+    };
 
-    const unsubFerieCfg = onSnapshot(doc(db, "ferie_config", "main"), (snap) => {
-      if (snap.exists()) setRawFerieConfig(snap.data());
-      else setRawFerieConfig(createInitialFerieConfig());
-    });
+    const unsubSubs = onSnapshot(
+      userQuery(db, "subscriptions", user.uid),
+      (snap) => setSubscriptions(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      onErr("subscriptions")
+    );
 
-    const unsubFerieRec = onSnapshot(query(collection(db, "ferie_registro")), (snap) => {
-      setFerieRecords(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
+    const unsubFerieCfg = onSnapshot(
+      userConfigDoc(db, "ferie_config", user.uid),
+      (snap) => {
+        if (snap.exists()) setRawFerieConfig(snap.data());
+        else setRawFerieConfig(createInitialFerieConfig());
+      },
+      onErr("ferie_config")
+    );
 
-    const unsubBancaOre = onSnapshot(doc(db, "ferie_banca_ore", "main"), (snap) => {
-      if (snap.exists()) setRawBancaOreDoc(snap.data());
-      else setRawBancaOreDoc(null);
-    });
+    const unsubFerieRec = onSnapshot(
+      userQuery(db, "ferie_registro", user.uid),
+      (snap) => setFerieRecords(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      onErr("ferie_registro")
+    );
 
-    const unsubIdeas = onSnapshot(query(collection(db, "idee")), (snap) => {
-      setIdeas(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
+    const unsubBancaOre = onSnapshot(
+      userConfigDoc(db, "ferie_banca_ore", user.uid),
+      (snap) => {
+        if (snap.exists()) setRawBancaOreDoc(snap.data());
+        else setRawBancaOreDoc(null);
+      },
+      onErr("ferie_banca_ore")
+    );
 
-    const unsubTrips = onSnapshot(query(collection(db, "planned_trips")), (snap) => {
-      setPlannedTrips(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
+    const unsubIdeas = onSnapshot(
+      userQuery(db, "idee", user.uid),
+      (snap) => setIdeas(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      onErr("idee")
+    );
 
-    const unsubWorkouts = onSnapshot(query(collection(db, "palestra_allenamenti")), (snap) => {
-      setWorkouts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
+    const unsubTrips = onSnapshot(
+      userQuery(db, "planned_trips", user.uid),
+      (snap) => setPlannedTrips(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      onErr("planned_trips")
+    );
+
+    const unsubWorkouts = onSnapshot(
+      userQuery(db, "palestra_allenamenti", user.uid),
+      (snap) => setWorkouts(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      onErr("palestra_allenamenti")
+    );
 
     return () => {
       unsubSubs();
@@ -12430,9 +12497,9 @@ export default function Home({
   );
 }
 
-
 === src/components/Idee.jsx ===
 import React, { useState, useEffect, useMemo } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import {
   collection,
@@ -12710,12 +12777,12 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
   useEffect(() => {
     if (!user) return;
 
-    const unsubIdeas = onSnapshot(query(collection(db, "idee")), (snap) => {
+    const unsubIdeas = onSnapshot(userQuery(db, "idee", user.uid), (snap) => {
       setIdeas(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       setLoading(false);
     });
 
-    const unsubConfig = onSnapshot(doc(db, "idee_config", "main"), (snap) => {
+    const unsubConfig = onSnapshot(userConfigDoc(db, "idee_config", user.uid), (snap) => {
       if (snap.exists() && Array.isArray(snap.data().aree) && snap.data().aree.length > 0) {
         setAree(snap.data().aree);
       } else {
@@ -12964,7 +13031,7 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
     await addDoc(collection(db, "idee"), {
       ...payload,
       autore: author,
-      creato_da: author,
+      creato_da: user.uid, autore_nome: author,
       modificato_da: author,
       letta_da: [author],
       commenti: [],
@@ -13253,10 +13320,10 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
     }
     const nextAree = [...aree, name];
     await setDoc(
-      doc(db, "idee_config", "main"),
+      userConfigDoc(db, "idee_config", user.uid),
       {
         aree: nextAree,
-        creato_da: getAuthorName(user),
+        creato_da: user.uid, autore_nome: getAuthorName(user),
         updatedAt: Timestamp.now(),
       },
       { merge: true }
@@ -13269,10 +13336,10 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
     if (!user || aree.length <= 1) return;
     const nextAree = aree.filter((a) => a !== areaToRemove);
     await setDoc(
-      doc(db, "idee_config", "main"),
+      userConfigDoc(db, "idee_config", user.uid),
       {
         aree: nextAree,
-        creato_da: getAuthorName(user),
+        creato_da: user.uid, autore_nome: getAuthorName(user),
         updatedAt: Timestamp.now(),
       },
       { merge: true }
@@ -13288,7 +13355,7 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
       await addDoc(collection(db, "idee"), {
         ...demo,
         autore: author,
-        creato_da: author,
+        creato_da: user.uid, autore_nome: author,
         modificato_da: author,
         letta_da: [],
         userId: user.uid,
@@ -14753,6 +14820,7 @@ export default function IdeeImporta({
 
 === src/components/IdeeStato.jsx ===
 import React, { useState, useMemo, useRef } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import { doc, setDoc, collection, writeBatch, Timestamp } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
@@ -14925,10 +14993,10 @@ export default function IdeeStato({
 
       if (Array.isArray(parsed.aree) && parsed.aree.length > 0) {
         await setDoc(
-          doc(db, "idee_config", "main"),
+          userConfigDoc(db, "idee_config", user.uid),
           {
             aree: parsed.aree,
-            creato_da: author,
+            creato_da: user.uid, autore_nome: author,
             updatedAt: now,
           },
           { merge: true }
@@ -15082,6 +15150,8 @@ export default function IdeeStato({
     </div>
   );
 }
+
+
 
 === src/components/ImpostazioniBrand.jsx ===
 import React, { useState, useEffect, useMemo } from "react";
@@ -16883,6 +16953,7 @@ export default function LastUpdatedBar({ items }) {
 
 === src/components/Obiettivi.jsx ===
 import React, { useState, useEffect } from 'react';
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from '../firebase/config';
 import { collection, addDoc, onSnapshot, query, Timestamp } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
@@ -16910,7 +16981,7 @@ export default function Obiettivi({ transactions }) {
 
   useEffect(() => {
     if (!user) return;
-    const q = query(collection(db, "goals"));
+    const q = userQuery(db, "goals", user.uid);
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setGoals(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
@@ -16924,7 +16995,7 @@ export default function Obiettivi({ transactions }) {
       name: newGoal.name,
       targetAmount: parseFloat(newGoal.targetAmount),
       userId: user.uid,
-      creato_da: getAuthorName(user),
+      creato_da: user.uid, autore_nome: getAuthorName(user),
       createdAt: now,
       updatedAt: now,
     });
@@ -16943,7 +17014,7 @@ export default function Obiettivi({ transactions }) {
       type: 'saving',
       userId: user.uid,
       goalId: selectedGoal.id,
-      creato_da: getAuthorName(user),
+      creato_da: user.uid, autore_nome: getAuthorName(user),
       createdAt: now,
       updatedAt: now,
     });
@@ -17070,8 +17141,11 @@ export default function Obiettivi({ transactions }) {
   );
 }
 
+
+
 === src/components/Palestra.jsx ===
 import React, { useState, useEffect, useMemo } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import {
   collection,
@@ -17213,7 +17287,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
       console.error("Errore init palestra_scheda:", err)
     );
 
-    const unsubScheda = onSnapshot(doc(db, "settings", "palestra_scheda"), (snap) => {
+    const unsubScheda = onSnapshot(userConfigDoc(db, "settings", user.uid, "palestra_scheda"), (snap) => {
       if (!mounted) return;
       if (snap.exists()) {
         const data = snap.data();
@@ -17227,7 +17301,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
       setLoading(false);
     });
 
-    const unsubWorkouts = onSnapshot(query(collection(db, "palestra_allenamenti")), (snap) => {
+    const unsubWorkouts = onSnapshot(userQuery(db, "palestra_allenamenti", user.uid), (snap) => {
       if (!mounted) return;
       setWorkouts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
@@ -17350,7 +17424,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
         esercizi: cleanedExercises,
         notaGenerale: (logGeneralNote || "").trim(),
         userId: user.uid,
-        creato_da: author,
+        creato_da: user.uid, autore_nome: author,
         updatedAt: now,
       };
 
@@ -17402,11 +17476,11 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
       const now = Timestamp.now();
       const author = getAuthorName(user);
       await setDoc(
-        doc(db, "settings", "palestra_scheda"),
+        userConfigDoc(db, "settings", user.uid, "palestra_scheda"),
         {
           schemaVersion: 1,
           tipi: nextTipi,
-          creato_da: author,
+          creato_da: user.uid, autore_nome: author,
           updatedAt: now,
         },
         { merge: true }
@@ -18530,6 +18604,7 @@ export default function PalestraAnalisi({ workouts = [], onBack }) {
 
 === src/components/Parita.jsx ===
 import React, { useState, useEffect, useMemo } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import {
   doc,
@@ -18649,7 +18724,7 @@ export default function Parita({ transactions = [], settings = null }) {
 
   useEffect(() => {
     if (!user) return;
-    const unsubPiano = onSnapshot(doc(db, "settings", "piano"), (snap) => {
+    const unsubPiano = onSnapshot(userConfigDoc(db, "settings", user.uid, "piano"), (snap) => {
       const defaults = createInitialPiano();
       if (snap.exists()) {
         const data = snap.data();
@@ -18666,15 +18741,15 @@ export default function Parita({ transactions = [], settings = null }) {
       }
     });
 
-    const unsubAccounts = onSnapshot(query(collection(db, "pacs")), (snap) => {
+    const unsubAccounts = onSnapshot(userQuery(db, "pacs", user.uid), (snap) => {
       setAccounts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
-    const unsubSubs = onSnapshot(query(collection(db, "subscriptions")), (snap) => {
+    const unsubSubs = onSnapshot(userQuery(db, "subscriptions", user.uid), (snap) => {
       setSubscriptions(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
-    const unsubParita = onSnapshot(doc(db, "settings", "parita_foglio"), (snap) => {
+    const unsubParita = onSnapshot(userConfigDoc(db, "settings", user.uid, "parita_foglio"), (snap) => {
       if (snap.exists()) {
         const data = snap.data();
         setParitaMeta(data);
@@ -18848,11 +18923,11 @@ export default function Parita({ transactions = [], settings = null }) {
       const nextHistory = [newCheck, ...checksHistory].slice(0, 20);
 
       await setDoc(
-        doc(db, "settings", "parita_foglio"),
+        userConfigDoc(db, "settings", user.uid, "parita_foglio"),
         {
           sheetValues,
           checksHistory: nextHistory,
-          creato_da: author,
+          creato_da: user.uid, autore_nome: author,
           updatedAt: now,
         },
         { merge: true }
@@ -19091,8 +19166,11 @@ export default function Parita({ transactions = [], settings = null }) {
   );
 }
 
+
+
 === src/components/Patrimonio.jsx ===
 import React, { useState, useEffect, useMemo } from 'react';
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from '../firebase/config';
 import {
   collection,
@@ -19182,7 +19260,7 @@ export default function Patrimonio({ transactions = [] }) {
 
   useEffect(() => {
     if (!user) return;
-    const q = query(collection(db, "pacs"));
+    const q = userQuery(db, "pacs", user.uid);
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setAccounts(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
@@ -19211,7 +19289,7 @@ export default function Patrimonio({ transactions = [] }) {
             amount: parsedVal,
             date: newAcc.dataSaldo || getTodayIso(),
             nota: 'Saldo iniziale dichiarato',
-            creato_da: author,
+            creato_da: user.uid, autore_nome: author,
             createdAt: now,
           },
         ]
@@ -19227,7 +19305,7 @@ export default function Patrimonio({ transactions = [] }) {
           : 0,
       saldi_reali: initialSnapshots,
       userId: user.uid,
-      creato_da: author,
+      creato_da: user.uid, autore_nome: author,
       createdAt: now,
       updatedAt: now,
     });
@@ -19274,13 +19352,13 @@ export default function Patrimonio({ transactions = [] }) {
       amount: parsed,
       date: snapshotDate || getTodayIso(),
       nota: snapshotNote.trim(),
-      creato_da: author,
+      creato_da: user.uid, autore_nome: author,
       createdAt: now,
     };
 
     await updateDoc(doc(db, "pacs", snapshotTarget.id), {
       saldi_reali: [newSnap, ...existing],
-      creato_da: author,
+      creato_da: user.uid, autore_nome: author,
       updatedAt: now,
     });
 
@@ -19299,7 +19377,7 @@ export default function Patrimonio({ transactions = [] }) {
 
     await updateDoc(doc(db, "pacs", acc.id), {
       saldi_reali: filtered,
-      creato_da: author,
+      creato_da: user.uid, autore_nome: author,
       updatedAt: now,
     });
     toast.success("Istantanea eliminata");
@@ -19325,7 +19403,7 @@ export default function Patrimonio({ transactions = [] }) {
       rimborsa_movimento: null,
       nota: 'Trasferimento registrato dalla sezione Conti',
       userId: user.uid,
-      creato_da: getAuthorName(user),
+      creato_da: user.uid, autore_nome: getAuthorName(user),
       createdAt: now,
       updatedAt: now,
       schemaVersion: STEP4_SCHEMA_VERSION,
@@ -19837,8 +19915,11 @@ export default function Patrimonio({ transactions = [] }) {
   );
 }
 
+
+
 === src/components/Piano.jsx ===
 import React, { useState, useEffect, useMemo } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import { doc, setDoc, collection, query, onSnapshot, Timestamp } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
@@ -19894,7 +19975,7 @@ export default function Piano({
 
   useEffect(() => {
     if (!user) return;
-    const unsubPiano = onSnapshot(doc(db, "settings", "piano"), (snap) => {
+    const unsubPiano = onSnapshot(userConfigDoc(db, "settings", user.uid, "piano"), (snap) => {
       const defaults = createInitialPiano();
       if (snap.exists()) {
         const data = snap.data();
@@ -19911,7 +19992,7 @@ export default function Piano({
       }
     });
 
-    const unsubAcc = onSnapshot(query(collection(db, "pacs")), (snap) => {
+    const unsubAcc = onSnapshot(userQuery(db, "pacs", user.uid), (snap) => {
       setAccounts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
@@ -19962,10 +20043,10 @@ export default function Piano({
     setSaving(true);
     try {
       await setDoc(
-        doc(db, "settings", "piano"),
+        userConfigDoc(db, "settings", user.uid, "piano"),
         {
           proiezioneOverrides: piano.proiezioneOverrides || {},
-          creato_da: getAuthorName(user),
+          creato_da: user.uid, autore_nome: getAuthorName(user),
           updatedAt: Timestamp.now(),
         },
         { merge: true }
@@ -20156,8 +20237,11 @@ export default function Piano({
 }
 
 
+
+
 === src/components/Settings.jsx ===
 import React, { useState, useEffect, useRef } from 'react';
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from '../firebase/config';
 import { doc, getDoc, setDoc, Timestamp } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
@@ -20215,7 +20299,7 @@ export default function Settings({ userId, user, onOpenTab, transactions = [], b
   useEffect(() => {
     if (!userId) return;
     const fetchSettings = async () => {
-      const sharedSnap = await getDoc(doc(db, "settings", "shared"));
+      const sharedSnap = await getDoc(userConfigDoc(db, "settings", activeUser?.uid || userId, "shared"));
       if (sharedSnap.exists()) {
         setSettings({
           monthlyBudget: '',
@@ -20243,7 +20327,7 @@ export default function Settings({ userId, user, onOpenTab, transactions = [], b
         }
       }
 
-      const migSnap = await getDoc(doc(db, "settings", "migration_step4"));
+      const migSnap = await getDoc(userConfigDoc(db, "settings", activeUser?.uid || userId, "migration_step4"));
       if (migSnap.exists()) {
         setMigrationReport(migSnap.data());
       }
@@ -20262,10 +20346,10 @@ export default function Settings({ userId, user, onOpenTab, transactions = [], b
           Array.isArray(settings.accounts) && settings.accounts.length > 0
             ? settings.accounts
             : DEFAULT_ACCOUNTS,
-        creato_da: getAuthorName(activeUser),
+        creato_da: activeUser?.uid || userId, autore_nome: getAuthorName(activeUser),
         updatedAt: Timestamp.now(),
       };
-      await setDoc(doc(db, "settings", "shared"), payload);
+      await setDoc(userConfigDoc(db, "settings", activeUser?.uid || userId, "shared"), payload);
       setSettings(payload);
       toast.success("Impostazioni salvate!", {
         description: "Budget e conti sono aggiornati in tutta l'app.",
@@ -20319,7 +20403,7 @@ export default function Settings({ userId, user, onOpenTab, transactions = [], b
   const handleExportAll = async () => {
     setExporting(true);
     try {
-      const res = await exportAllDataAndDownload(getAuthorName(activeUser));
+      const res = await exportAllDataAndDownload(getAuthorName(activeUser), activeUser?.uid || userId);
       toast.success("Esportazione completata!", {
         description: `Scaricati JSON completo (${res.counts.transactions} mov., ${res.counts.checkins} check-in, ${res.counts.planned_trips} viaggi) e CSV movimenti.`,
       });
@@ -20351,7 +20435,7 @@ export default function Settings({ userId, user, onOpenTab, transactions = [], b
     if (!importPreview?.raw) return;
     setImportingJson(true);
     try {
-      const totalOps = await restoreBackupJson(importPreview.raw);
+      const totalOps = await restoreBackupJson(importPreview.raw, activeUser?.uid || userId);
       toast.success(`Ripristino completato (${totalOps} documenti aggiornati)!`);
       setImportPreview(null);
     } catch (err) {
@@ -20786,8 +20870,10 @@ function SogliaInput({ label, desc, val, unit, onChange }) {
   );
 }
 
+
 === src/components/Stato.jsx ===
 import React, { useState, useEffect, useMemo } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import { doc, collection, query, onSnapshot } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
@@ -20876,7 +20962,7 @@ export default function Stato({ transactions = [], settings = null, appParams: p
   useEffect(() => {
     if (!user) return;
 
-    const unsubPiano = onSnapshot(doc(db, "settings", "piano"), (snap) => {
+    const unsubPiano = onSnapshot(userConfigDoc(db, "settings", user.uid, "piano"), (snap) => {
       const defaults = createInitialPiano();
       if (snap.exists()) {
         const data = snap.data();
@@ -20893,19 +20979,19 @@ export default function Stato({ transactions = [], settings = null, appParams: p
       }
     });
 
-    const unsubAccounts = onSnapshot(query(collection(db, "pacs")), (snap) => {
+    const unsubAccounts = onSnapshot(userQuery(db, "pacs", user.uid), (snap) => {
       setAccounts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
-    const unsubSubs = onSnapshot(query(collection(db, "subscriptions")), (snap) => {
+    const unsubSubs = onSnapshot(userQuery(db, "subscriptions", user.uid), (snap) => {
       setSubscriptions(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
-    const unsubCheckins = onSnapshot(query(collection(db, "checkins")), (snap) => {
+    const unsubCheckins = onSnapshot(userQuery(db, "checkins", user.uid), (snap) => {
       setCheckins(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
-    const unsubParams = onSnapshot(doc(db, "settings", "app_params"), (snap) => {
+    const unsubParams = onSnapshot(userConfigDoc(db, "settings", user.uid, "app_params"), (snap) => {
       if (snap.exists()) {
         setLocalAppParams(snap.data());
       } else {
@@ -20913,11 +20999,11 @@ export default function Stato({ transactions = [], settings = null, appParams: p
       }
     });
 
-    const unsubPalScheda = onSnapshot(doc(db, "settings", "palestra_scheda"), (snap) => {
+    const unsubPalScheda = onSnapshot(userConfigDoc(db, "settings", user.uid, "palestra_scheda"), (snap) => {
       setPalestraScheda(snap.exists() ? snap.data() : null);
     });
 
-    const unsubPalWorkouts = onSnapshot(query(collection(db, "palestra_allenamenti")), (snap) => {
+    const unsubPalWorkouts = onSnapshot(userQuery(db, "palestra_allenamenti", user.uid), (snap) => {
       setPalestraWorkouts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
@@ -21154,6 +21240,7 @@ export default function Stato({ transactions = [], settings = null, appParams: p
 
 === src/components/TransactionHistory.jsx ===
 import React, { useState, useMemo, useEffect } from "react";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import {
   collection,
@@ -21267,7 +21354,7 @@ export default function TransactionHistory({ transactions, settings }) {
 
   useEffect(() => {
     if (!user) return;
-    const q = query(collection(db, "vacations"));
+    const q = userQuery(db, "vacations", user.uid);
     const unsubscribe = onSnapshot(q, (snapshot) => {
       setVacations(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
@@ -21880,6 +21967,8 @@ export default function TransactionHistory({ transactions, settings }) {
   );
 }
 
+
+
 === src/components/TransactionList.jsx ===
 import React, { useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22126,6 +22215,7 @@ export default function Trofei({ transactions, settings }) {
 
 === src/components/Vacanze.jsx ===
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db, storage } from '../firebase/config';
 import {
   collection,
@@ -22380,7 +22470,7 @@ function TripAttachmentsSection({
 
     try {
       const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-      const storagePath = `${collectionName}/${itemId}/${Date.now()}_${safeName}`;
+      const storagePath = `users/${user.uid}/${collectionName}/${itemId}/${Date.now()}_${safeName}`;
       const fileRef = storageRef(storage, storagePath);
 
       await uploadBytes(fileRef, file, {
@@ -22404,7 +22494,7 @@ function TripAttachmentsSection({
       const nextList = [newAttachment, ...list];
       await updateDoc(doc(db, collectionName, itemId), {
         allegati: nextList,
-        creato_da: author,
+        creato_da: user.uid, autore_nome: author,
         updatedAt: now,
       });
 
@@ -22447,7 +22537,7 @@ function TripAttachmentsSection({
       const nextList = list.filter((a) => a.id !== att.id);
       await updateDoc(doc(db, collectionName, itemId), {
         allegati: nextList,
-        creato_da: getAuthorName(user),
+        creato_da: user.uid, autore_nome: getAuthorName(user),
         updatedAt: Timestamp.now(),
       });
 
@@ -22621,10 +22711,10 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
   // 1. Listener vacanze reali e viaggi pianificati (tutto dinamico su Firestore)
   useEffect(() => {
     if (!user) return;
-    const unsubVac = onSnapshot(query(collection(db, "vacations")), (snapshot) => {
+    const unsubVac = onSnapshot(userQuery(db, "vacations", user.uid), (snapshot) => {
       setVacations(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
-    const unsubPlanned = onSnapshot(query(collection(db, "planned_trips")), (snapshot) => {
+    const unsubPlanned = onSnapshot(userQuery(db, "planned_trips", user.uid), (snapshot) => {
       setPlannedTrips(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
       setLoadedPlanned(true);
     });
@@ -22640,7 +22730,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
     seedCheckedRef.current = true;
 
     const runSeedIfNeeded = async () => {
-      const seedRef = doc(db, "settings", "planned_trips_seed_step14");
+      const seedRef = userConfigDoc(db, "settings", user.uid, "planned_trips_seed_step14");
       const seedSnap = await getDoc(seedRef);
       if (seedSnap.exists()) return;
 
@@ -22656,7 +22746,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
           await addDoc(collection(db, "planned_trips"), {
             ...item,
             userId: user.uid,
-            creato_da: author,
+            creato_da: user.uid, autore_nome: author,
             createdAt: now,
             updatedAt: now,
           });
@@ -22664,7 +22754,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
         }
       }
 
-      await setDoc(seedRef, { seededAt: now, addedCount, creato_da: author });
+      await setDoc(seedRef, { seededAt: now, addedCount, creato_da: user.uid, autore_nome: author });
       if (addedCount > 0) {
         toast.success(`Aggiunti ${addedCount} viaggi iniziali nella scheda Pianificati`);
       }
@@ -22706,7 +22796,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
       ...newVacation,
       allegati: [],
       userId: user.uid,
-      creato_da: getAuthorName(user),
+      creato_da: user.uid, autore_nome: getAuthorName(user),
       createdAt: now,
       updatedAt: now,
     });
@@ -22760,7 +22850,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
       linkedVacationId: plannedForm.linkedVacationId || '',
       allegati: Array.isArray(editingTrip?.allegati) ? editingTrip.allegati : [],
       userId: editingTrip?.userId || user.uid,
-      creato_da: editingTrip?.creato_da || author,
+      creato_da: editingTrip?.creato_da || user.uid, autore_nome: editingTrip?.autore_nome || author,
       updatedAt: now,
     };
 
@@ -22814,7 +22904,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
     const now = Timestamp.now();
     await updateDoc(doc(db, "planned_trips", trip.id), {
       stato: newStatus,
-      creato_da: getAuthorName(user),
+      creato_da: user.uid, autore_nome: getAuthorName(user),
       updatedAt: now,
     });
 
@@ -22841,7 +22931,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
           endDate: '',
           allegati: [],
           userId: user.uid,
-          creato_da: author,
+          creato_da: user.uid, autore_nome: author,
           createdAt: now,
           updatedAt: now,
         });
@@ -22851,7 +22941,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
       await updateDoc(doc(db, "planned_trips", linkModalTrip.id), {
         linkedVacationId: targetVacId,
         stato: 'Fatto',
-        creato_da: author,
+        creato_da: user.uid, autore_nome: author,
         updatedAt: now,
       });
 
@@ -22886,7 +22976,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
 
     setSyncingTripId(trip.id);
     try {
-      const pianoRef = doc(db, "settings", "piano");
+      const pianoRef = userConfigDoc(db, "settings", user.uid, "piano");
       const pianoSnap = await getDoc(pianoRef);
       const existingData = pianoSnap.exists() ? pianoSnap.data() : {};
       const existingOverrides = existingData.proiezioneOverrides || {};
@@ -22913,7 +23003,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
         pianoRef,
         {
           proiezioneOverrides: nextOverrides,
-          creato_da: author,
+          creato_da: user.uid, autore_nome: author,
           updatedAt: now,
         },
         { merge: true }
@@ -24006,6 +24096,7 @@ createRoot(document.getElementById('root')).render(
 
 === src/utils/appParamsUtils.js ===
 import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore";
+import { userQuery, userConfigDoc, userCheckinDocId } from "./userScope";
 import { getAuthorName } from "./authUser";
 import { createDefaultYearData, FERIE_CATEGORIES_META } from "./ferieUtils";
 
@@ -24577,7 +24668,7 @@ export function buildBancaOreDocFromAppParams(baseBancaOreDoc, appParams) {
 }
 
 export async function loadOrMigrateAppParams(db, user) {
-  const ref = doc(db, "settings", "app_params");
+  const ref = userConfigDoc(db, "settings", user.uid, "app_params");
   const snap = await getDoc(ref);
   if (snap.exists()) {
     return mergeAppParamsWithDefaults(snap.data());
@@ -24587,10 +24678,10 @@ export async function loadOrMigrateAppParams(db, user) {
 
   try {
     const [pianoSnap, budgetSnap, ferieSnap, boSnap] = await Promise.all([
-      getDoc(doc(db, "settings", "piano")),
-      getDoc(doc(db, "settings", "budget_mensile")),
-      getDoc(doc(db, "ferie_config", "main")),
-      getDoc(doc(db, "ferie_banca_ore", "main")),
+      getDoc(userConfigDoc(db, "settings", user.uid, "piano")),
+      getDoc(userConfigDoc(db, "settings", user.uid, "budget_mensile")),
+      getDoc(userConfigDoc(db, "ferie_config", user.uid)),
+      getDoc(userConfigDoc(db, "ferie_banca_ore", user.uid)),
     ]);
 
     if (pianoSnap.exists()) {
@@ -24715,7 +24806,7 @@ export async function loadOrMigrateAppParams(db, user) {
   const author = getAuthorName(user);
   const toSave = {
     ...initial,
-    creato_da: author,
+    creato_da: user.uid, autore_nome: author,
     updatedAt: now,
     storico: [
       {
@@ -24743,24 +24834,24 @@ export async function saveAppParamsAndSync(db, params, user, changeNote = "Aggio
 
   const payload = {
     ...params,
-    creato_da: author,
+    creato_da: user.uid, autore_nome: author,
     updatedAt: now,
     storico: nextHistory,
   };
 
-  await setDoc(doc(db, "settings", "app_params"), payload, { merge: true });
+  await setDoc(userConfigDoc(db, "settings", user.uid, "app_params"), payload, { merge: true });
 
   // Sync 1: settings/shared (monthlyBudget per mese corrente)
   const { effettivo: monthlyBudget } = getBudgetLiberoForMonth(payload, getCurrentMonthKey());
   await setDoc(
-    doc(db, "settings", "shared"),
-    { monthlyBudget, creato_da: author, updatedAt: now },
+    userConfigDoc(db, "settings", user.uid, "shared"),
+    { monthlyBudget, creato_da: user.uid, autore_nome: author, updatedAt: now },
     { merge: true }
   );
 
   // Sync 2: settings/piano
   await setDoc(
-    doc(db, "settings", "piano"),
+    userConfigDoc(db, "settings", user.uid, "piano"),
     {
       stipendio: {
         value: payload.stipendio.stipendioNetto.valore,
@@ -24802,7 +24893,7 @@ export async function saveAppParamsAndSync(db, params, user, changeNote = "Aggio
           nota: it.nota || "",
         })),
       },
-      creato_da: author,
+      creato_da: user.uid, autore_nome: author,
       updatedAt: now,
     },
     { merge: true }
@@ -24810,10 +24901,10 @@ export async function saveAppParamsAndSync(db, params, user, changeNote = "Aggio
 
   // Sync 3: settings/budget_mensile (busteExtra)
   await setDoc(
-    doc(db, "settings", "budget_mensile"),
+    userConfigDoc(db, "settings", user.uid, "budget_mensile"),
     {
       busteExtra: payload.budget.busteExtra || [],
-      creato_da: author,
+      creato_da: user.uid, autore_nome: author,
       updatedAt: now,
     },
     { merge: true }
@@ -24841,7 +24932,7 @@ export async function saveAppParamsAndSync(db, params, user, changeNote = "Aggio
   });
 
   await setDoc(
-    doc(db, "ferie_config", "main"),
+    userConfigDoc(db, "ferie_config", user.uid),
     {
       anni: anniMerged,
       scadenze: payload.ferie.scadenzePerCategoria || {},
@@ -24856,7 +24947,7 @@ export async function saveAppParamsAndSync(db, params, user, changeNote = "Aggio
           giornataIntera: payload.orario.bloccoGiornataIntera.valore,
         },
       },
-      creato_da: author,
+      creato_da: user.uid, autore_nome: author,
       updatedAt: now,
     },
     { merge: true }
@@ -24865,7 +24956,7 @@ export async function saveAppParamsAndSync(db, params, user, changeNote = "Aggio
   // Sync 5: ferie_banca_ore/main
   const anchorData = payload.bancaOre.ancoraOre.decorrenza || "";
   await setDoc(
-    doc(db, "ferie_banca_ore", "main"),
+    userConfigDoc(db, "ferie_banca_ore", user.uid),
     {
       ancora: {
         ore: payload.bancaOre.ancoraOre.valore,
@@ -24874,7 +24965,7 @@ export async function saveAppParamsAndSync(db, params, user, changeNote = "Aggio
         nota: payload.bancaOre.ancoraOre.nota || "",
       },
       ordineScalo: payload.bancaOre.ordineScalo.valore || "scadenza_prima",
-      creato_da: author,
+      creato_da: user.uid, autore_nome: author,
       updatedAt: now,
     },
     { merge: true }
@@ -24977,6 +25068,8 @@ export function formatAppParamsPlainText(rawParams) {
 
   return lines.join("\n");
 }
+
+
 
 
 === src/utils/appParamsUtils.jsx ===
@@ -25757,11 +25850,11 @@ export function formatAppParamsPlainText(rawParams) {
 }
 
 === src/utils/authUser.jsx ===
-export const INSTINCT_EMAIL = "xj7sjp@mail.instinct.com";
-
 export function getAuthorName(user) {
-  if (!user?.email) return "Gioele";
-  return user.email.toLowerCase() === INSTINCT_EMAIL ? "Instinct" : "Gioele";
+  if (!user) return "Utente";
+  if (user.displayName && user.displayName.trim()) return user.displayName.trim();
+  if (user.email) return user.email.split("@")[0];
+  return user.uid || "Utente";
 }
 
 function toMillis(val) {
@@ -25791,12 +25884,13 @@ export function getLastModification(items = []) {
       latestMs = ms;
       latest = {
         date: new Date(ms),
-        author: item.creato_da || "Gioele",
+        author: item.autore_nome || item.creato_da || "Utente",
       };
     }
   }
   return latest;
 }
+
 
 === src/utils/backupUtils.jsx ===
 import {
@@ -25808,6 +25902,7 @@ import {
   Timestamp,
 } from "firebase/firestore";
 import { db } from "../firebase/config";
+import { userQuery, userConfigDoc, userCheckinDocId } from "./userScope";
 import {
   getTransactionDate,
   getTransactionTipo,
@@ -25963,7 +26058,7 @@ export function buildTransactionsCsv(transactions = []) {
  * Legge tutto il database da Firestore, scarica il JSON completo
  * (inclusi riferimenti link degli allegati) e il CSV dei movimenti.
  */
-export async function exportAllDataAndDownload(author = "Gioele") {
+export async function exportAllDataAndDownload(author = "Utente", uid = null) {
   const backup = {
     app: "Basecamp",
     backupVersion: 1,
@@ -25976,7 +26071,7 @@ export async function exportAllDataAndDownload(author = "Gioele") {
   let rawTransactions = [];
 
   for (const colName of COLLECTIONS_TO_BACKUP) {
-    const snap = await getDocs(collection(db, colName));
+    const snap = await getDocs(uid ? userQuery(db, colName, uid) : collection(db, colName));
     const docs = snap.docs.map((d) => ({
       id: d.id,
       ...serializeValue(d.data()),
@@ -25988,7 +26083,7 @@ export async function exportAllDataAndDownload(author = "Gioele") {
   }
 
   for (const docId of SETTINGS_DOCS_TO_BACKUP) {
-    const snap = await getDoc(doc(db, "settings", docId));
+    const snap = await getDoc(uid ? userConfigDoc(db, "settings", uid, docId) : doc(db, "settings", docId));
     if (snap.exists()) {
       backup.settings[docId] = serializeValue(snap.data());
     }
@@ -26056,7 +26151,7 @@ export function parseBackupJson(rawText) {
 /**
  * Ripristina il backup JSON su Firestore usando writeBatch a blocchi da 400.
  */
-export async function restoreBackupJson(parsedBackup) {
+export async function restoreBackupJson(parsedBackup, uid = null) {
   const ops = [];
   const cols = parsedBackup?.collections || {};
   const sets = parsedBackup?.settings || {};
@@ -26067,15 +26162,17 @@ export async function restoreBackupJson(parsedBackup) {
       if (!item || typeof item !== "object") continue;
       const { id, ...rest } = item;
       const ref = id ? doc(db, colName, String(id)) : doc(collection(db, colName));
-      ops.push({ ref, data: deserializeValue(rest) });
+      const restored = deserializeValue(rest);
+      if (uid) restored.creato_da = uid;
+      ops.push({ ref, data: restored });
     }
   }
 
   for (const [docId, docData] of Object.entries(sets)) {
     if (!docData || typeof docData !== "object") continue;
     ops.push({
-      ref: doc(db, "settings", docId),
-      data: deserializeValue(docData),
+      ref: uid ? userConfigDoc(db, "settings", uid, docId) : doc(db, "settings", docId),
+      data: { ...deserializeValue(docData), ...(uid ? { creato_da: uid } : {}) },
     });
   }
 
@@ -26332,6 +26429,7 @@ export function computeBancaOreState(bancaOreDoc, registroRecords = []) {
 
 === src/utils/brandUtils.js ===
 import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore";
+import { userQuery, userConfigDoc, userCheckinDocId } from "./userScope";
 import { getAuthorName } from "./authUser";
 
 const BRAND_CACHE_KEY = "basecamp_brand_cache_v1";
@@ -26452,7 +26550,7 @@ export function cacheBrand(brand) {
 }
 
 export async function loadOrInitBrand(db, user) {
-  const ref = doc(db, "settings", "brand");
+  const ref = userConfigDoc(db, "settings", user.uid, "brand");
   const snap = await getDoc(ref);
   if (snap.exists()) {
     const merged = mergeBrandWithDefaults(snap.data());
@@ -26463,7 +26561,7 @@ export async function loadOrInitBrand(db, user) {
   const author = getAuthorName(user);
   const initial = {
     ...createInitialBrand(),
-    creato_da: author,
+    creato_da: user.uid, autore_nome: author,
     updatedAt: now,
     storico: [
       {
@@ -26489,12 +26587,12 @@ export async function saveBrand(db, brand, user, nota = "Aggiornamento brand") {
 
   const payload = {
     ...merged,
-    creato_da: author,
+    creato_da: user.uid, autore_nome: author,
     updatedAt: now,
     storico: nextHistory,
   };
 
-  await setDoc(doc(db, "settings", "brand"), payload, { merge: true });
+  await setDoc(userConfigDoc(db, "settings", user.uid, "brand"), payload, { merge: true });
   cacheBrand(payload);
   return payload;
 }
@@ -27247,6 +27345,7 @@ import {
   Timestamp,
 } from "firebase/firestore";
 import { db } from "../firebase/config";
+import { userQuery, userConfigDoc, userCheckinDocId } from "./userScope";
 import { getTransactionTipo, getContaNelBudget } from "./financeUtils";
 
 export const STEP4_SCHEMA_VERSION = 4;
@@ -27370,13 +27469,16 @@ export async function runStep4MigrationAndVerify() {
   };
 
   // Salva il report di verifica in Firestore
-  await setDoc(doc(db, "settings", "migration_step4"), report, { merge: true });
+  await setDoc(userConfigDoc(db, "settings", user.uid, "migration_step4"), report, { merge: true });
 
   return report;
 }
 
+
+
 === src/utils/palestraUtils.js ===
 import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore";
+import { userQuery, userConfigDoc, userCheckinDocId } from "./userScope";
 import { getAuthorName } from "./authUser";
 
 export function createInitialPalestraScheda() {
@@ -27548,14 +27650,14 @@ export function createInitialPalestraScheda() {
  * Se non esiste ancora, scrive la scheda iniziale StayUp Palestre su Firestore una sola volta.
  */
 export async function loadOrInitPalestraScheda(db, user) {
-  const ref = doc(db, "settings", "palestra_scheda");
+  const ref = userConfigDoc(db, "settings", user.uid, "palestra_scheda");
   const snap = await getDoc(ref);
   if (snap.exists() && Array.isArray(snap.data().tipi)) {
     return snap.data();
   }
   const initial = {
     ...createInitialPalestraScheda(),
-    creato_da: getAuthorName(user),
+    creato_da: user.uid, autore_nome: getAuthorName(user),
     updatedAt: Timestamp.now(),
   };
   await setDoc(ref, initial, { merge: true });
@@ -27688,6 +27790,8 @@ export function formatPalestraPlainText(scheda, workouts = []) {
   ];
   return lines.join("\n");
 }
+
+
 
 
 === src/utils/pianoUtils.jsx ===
@@ -27848,3 +27952,30 @@ export function computePianoProjection(pianoData, latestDepositSnapshot, appPara
     missingParams: false,
   };
 }
+
+=== src/utils/userScope.js ===
+import { collection, doc, query, where } from "firebase/firestore";
+
+/**
+ * Restituisce una query Firestore filtrata sull'utente attualmente loggato (`creato_da == uid`).
+ */
+export function userQuery(db, colName, uid) {
+  return query(collection(db, colName), where("creato_da", "==", uid));
+}
+
+/**
+ * Restituisce il riferimento a un documento di configurazione isolato per utente.
+ * Esempio: settings/{uid}_brand oppure ferie_config/{uid}
+ */
+export function userConfigDoc(db, colName, uid, suffix = "") {
+  const docId = suffix ? `${uid}_${suffix}` : uid;
+  return doc(db, colName, docId);
+}
+
+/**
+ * Restituisce l'ID documento per check-in isolato per utente (`{uid}_{YYYY-MM-DD}`).
+ */
+export function userCheckinDocId(uid, isoDate) {
+  return `${uid}_${isoDate}`;
+}
+

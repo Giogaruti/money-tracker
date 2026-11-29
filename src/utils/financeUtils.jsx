@@ -3,6 +3,25 @@ import { getBudgetLiberoForMonth, getCurrentMonthKey } from "./appParamsUtils";
 export const DEFAULT_ACCOUNTS = ["BBVA", "Revolut", "Contanti", "Altro"];
 
 /**
+ * Unica funzione di formattazione valuta in tutta l'app:
+ * stile italiano, simbolo euro, punto migliaia, virgola decimale,
+ * segno meno davanti al simbolo (es. "-€62,63", mai "€-62.63").
+ */
+export function formatCurrency(val, { showPlus = false, fallback = "da definire" } = {}) {
+  if (val === null || val === undefined || val === "" || Number.isNaN(Number(val))) {
+    return fallback;
+  }
+  const num = Math.round((Number(val) + Number.EPSILON) * 100) / 100;
+  const absFormatted = Math.abs(num).toLocaleString("it-IT", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  if (num < 0) return `-€${absFormatted}`;
+  if (num > 0 && showPlus) return `+€${absFormatted}`;
+  return `€${absFormatted}`;
+}
+
+/**
  * Legge il budget mensile dalle Impostazioni (`appParams`, rispettando la decorrenza
  * del mese richiesto) oppure da `settings.monthlyBudget`.
  * Se non definito, restituisce `null` (le viste mostrano "da definire" senza inventare cifre).
@@ -15,6 +34,63 @@ export function getMonthlyBudget(settings, appParams = null, monthKey = getCurre
   }
   const val = Number(settings?.monthlyBudget);
   return Number.isFinite(val) && val > 0 ? val : null;
+}
+
+/**
+ * Unica funzione condivisa per calcolare stato e percentuale del budget mensile
+ * (usata identica in Home, Dashboard Soldi, Riepiloghi e Stato).
+ */
+export function computeMonthlyBudgetStatus(
+  transactions = [],
+  settings = null,
+  appParams = null,
+  year = new Date().getFullYear(),
+  monthIdx = new Date().getMonth()
+) {
+  const monthKey = `${year}-${String(monthIdx + 1).padStart(2, "0")}`;
+  const budget = getMonthlyBudget(settings, appParams, monthKey);
+  const refundsMap = getLinkedRefundsMap(transactions);
+
+  const budgetTxs = transactions.filter((t) => {
+    if (isInternalTransfer(t)) return false;
+    if (t.vacationId) return false;
+    if (!countsInBudget(t)) return false;
+    const d = getTransactionDate(t);
+    return d.getFullYear() === year && d.getMonth() === monthIdx;
+  });
+
+  const spent =
+    Math.round(
+      (budgetTxs.reduce((sum, t) => sum + getNetExpenseAmount(t, refundsMap), 0) +
+        Number.EPSILON) *
+        100
+    ) / 100;
+
+  const remaining =
+    budget !== null
+      ? Math.round((budget - spent + Number.EPSILON) * 100) / 100
+      : null;
+
+  const percent =
+    budget !== null && budget > 0
+      ? Math.round((spent / budget) * 100)
+      : null;
+
+  const isOverBudget = budget !== null && spent > budget;
+  const isWarning = percent !== null && percent > 90;
+  const barPercent = percent !== null ? Math.min(percent, 100) : 0;
+
+  return {
+    monthKey,
+    spent,
+    budget,
+    remaining,
+    percent,
+    isOverBudget,
+    isWarning,
+    barPercent,
+    transactions: budgetTxs,
+  };
 }
 
 export function getAccountsList(settings) {

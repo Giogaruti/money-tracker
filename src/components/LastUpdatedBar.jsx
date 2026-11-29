@@ -1,14 +1,16 @@
 import React from "react";
 import { Clock } from "lucide-react";
+import { getAuth } from "firebase/auth";
 import { getLastModification } from "../utils/authUser";
 
 export default function LastUpdatedBar({ items }) {
-  const last = getLastModification(items);
+  const user = getAuth().currentUser;
+  const last = getLastModification(items, user);
 
   if (!last) {
     return (
-      <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
-        <Clock size={12} />
+      <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400">
+        <Clock size={13} />
         <span>Nessuna modifica registrata</span>
       </div>
     );
@@ -25,14 +27,12 @@ export default function LastUpdatedBar({ items }) {
   });
 
   return (
-    <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
-      <Clock size={12} />
+    <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400">
+      <Clock size={13} />
       <span>
         Aggiornato il <strong className="text-slate-600">{formattedDate}</strong> alle{" "}
         <strong className="text-slate-600">{formattedTime}</strong> da{" "}
-        <strong className={last.author === "Instinct" ? "text-blue-600" : "text-slate-700"}>
-          {last.author}
-        </strong>
+        <strong className="text-slate-700">{last.author}</strong>
       </span>
     </div>
   );

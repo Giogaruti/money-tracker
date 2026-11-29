@@ -34,7 +34,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { getAuthorName } from '../utils/authUser';
-import {
+import { formatCurrency,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
