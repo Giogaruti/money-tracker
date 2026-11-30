@@ -12,7 +12,7 @@ export default defineConfig({
       injectRegister: "auto",
       manifest: false,
       workbox: {
-        cacheName: "basecamp-pwa-cache-v2",
+        cacheId: "basecamp-pwa-cache-v2",
         cleanupOutdatedCaches: true,
         globPatterns: ["**/*.{js,css,html,ico,png,svg,webmanifest}"],
       },
