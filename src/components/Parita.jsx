@@ -38,7 +38,7 @@ import { formatCurrency,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
-  countsInBudget,
+  computeMonthlyBudgetStatus,
   getLinkedRefundsMap,
   getNetExpenseAmount,
 } from "../utils/financeUtils";
@@ -187,23 +187,14 @@ export default function Parita({ transactions = [], settings = null }) {
 
   // Calcolo dei 5 valori dell'app
   const computedMetrics = useMemo(() => {
-    // 1. Spese di vita di novembre 2026 (year = 2026, monthIdx = 10)
-    const nov2026BudgetTxs = transactions.filter((t) => {
-      if (isInternalTransfer(t)) return false;
-      if (t.vacationId) return false;
-      if (!countsInBudget(t)) return false;
-      const d = getTransactionDate(t);
-      return d.getFullYear() === 2026 && d.getMonth() === 10;
-    });
-    const speseNov2026 =
-      Math.round(
-        (nov2026BudgetTxs.reduce(
-          (sum, t) => sum + getNetExpenseAmount(t, refundsMap),
-          0
-        ) +
-          Number.EPSILON) *
-          100
-      ) / 100;
+    // 1. Spese di vita di novembre 2026 (year = 2026, monthIdx = 10) — fonte unica di verità
+    const speseNov2026 = computeMonthlyBudgetStatus(
+      transactions,
+      settings,
+      null,
+      2026,
+      10
+    ).spent;
 
     // 5. Rinnovi da riservare di novembre 2026
     const nov2026AllExpenses = transactions.filter((t) => {

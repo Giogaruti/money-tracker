@@ -15,14 +15,14 @@ import { formatCurrency,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
-  countsInBudget,
+  computeMonthlyBudgetStatus,
   getLinkedRefundsMap,
   getNetExpenseAmount,
 } from "../utils/financeUtils";
 
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#06b6d4"];
 
-export default function AdvancedAnalytics({ transactions, settings }) {
+export default function AdvancedAnalytics({ transactions, settings, appParams = null }) {
   const [selectedMonth, setSelectedMonth] = useState(`${new Date().getMonth()}-${new Date().getFullYear()}`);
   const budgetLimit = getMonthlyBudget(settings);
   const showExtraWidgets = Boolean(settings?.showExtraWidgets);
@@ -59,9 +59,6 @@ export default function AdvancedAnalytics({ transactions, settings }) {
 
   const currentMonthExpenses = currentMonthTransactions.filter(
     (t) => getTransactionTipo(t) === "uscita"
-  );
-  const currentMonthBudgetExpenses = currentMonthTransactions.filter((t) =>
-    countsInBudget(t)
   );
 
   // 1. CASHFLOW 6 MESI
@@ -164,23 +161,23 @@ export default function AdvancedAnalytics({ transactions, settings }) {
     return days;
   }, [currentMonthExpenses, refundsMap]);
 
-  // 6. TERMOMETRO BUDGET (Budget Unico, al netto dei rimborsi e solo conta_nel_budget)
+  // 6. TERMOMETRO BUDGET (fonte unica `computeMonthlyBudgetStatus`, al netto di tutti i rimborsi)
   const radialData = useMemo(() => {
-    const totalSpent = currentMonthBudgetExpenses.reduce(
-      (acc, t) => acc + getNetExpenseAmount(t, refundsMap),
-      0
-    );
-    const percentage = Math.min((totalSpent / budgetLimit) * 100, 100);
+    const [mIdx, yr] = selectedMonth.split("-").map(Number);
+    const status = computeMonthlyBudgetStatus(transactions, settings, appParams, yr, mIdx, { useSalaryPeriod: false });
+    const totalSpent = status.spent;
+    const effectiveBudget = status.budget ?? budgetLimit ?? 0;
+    const percentage = effectiveBudget > 0 ? Math.min((totalSpent / effectiveBudget) * 100, 100) : 0;
 
     let fill = "#10b981";
     if (percentage > 50) fill = "#f59e0b";
     if (percentage > 80) fill = "#ef4444";
 
     return [
-      { name: "Budget", value: budgetLimit, fill: "#f1f5f9" },
+      { name: "Budget", value: effectiveBudget, fill: "#f1f5f9" },
       { name: "Speso", value: Number(totalSpent.toFixed(2)), fill: fill },
     ];
-  }, [currentMonthBudgetExpenses, budgetLimit, refundsMap]);
+  }, [transactions, settings, appParams, selectedMonth, budgetLimit]);
 
   // 7. COSTELLAZIONE ACQUISTI (EXTRA)
   const scatterData = useMemo(() => {

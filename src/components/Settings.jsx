@@ -131,20 +131,23 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
 
   const saveSettings = async () => {
     try {
+      // Il budget mensile è gestito esclusivamente in Parametri dell'App -> Budget (app_params).
+      // Non sovrascriviamo eventuali campi legacy su settings/shared.
+      const { monthlyBudget: _deprecatedBudget, ...restSettings } = settings || {};
       const payload = {
-        ...settings,
-        monthlyBudget: settings.monthlyBudget === '' || settings.monthlyBudget === null || settings.monthlyBudget === undefined ? null : Number(settings.monthlyBudget),
+        ...restSettings,
         accounts:
           Array.isArray(settings.accounts) && settings.accounts.length > 0
             ? settings.accounts
             : DEFAULT_ACCOUNTS,
-        creato_da: activeUser?.uid || userId, autore_nome: getAuthorName(activeUser),
+        creato_da: activeUser?.uid || userId,
+        autore_nome: getAuthorName(activeUser),
         updatedAt: Timestamp.now(),
       };
-      await setDoc(userConfigDoc(db, "settings", activeUser?.uid || userId, "shared"), payload);
-      setSettings(payload);
+      await setDoc(userConfigDoc(db, "settings", activeUser?.uid || userId, "shared"), payload, { merge: true });
+      setSettings((prev) => ({ ...prev, ...payload }));
       toast.success("Impostazioni salvate!", {
-        description: "Budget e conti sono aggiornati in tutta l'app.",
+        description: "Conti e preferenze aggiornati in tutta l'app.",
       });
     } catch (e) {
       toast.error("Errore nel salvataggio");
@@ -335,30 +338,8 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
 
       <ImpostazioniParametri user={activeUser} />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* BUDGET MENSILE UNICO */}
-        <Card className="border-none shadow-xl rounded-[2.5rem]">
-          <CardHeader className="flex flex-row items-center gap-3 pb-2">
-            <div className="p-2 bg-blue-50 text-blue-600 rounded-xl"><Target size={20} /></div>
-            <CardTitle className="text-lg">Budget Mensile</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2">
-              <Label className="text-[10px] font-black uppercase text-slate-400">
-                Limite unico di spesa mensile (€) — mese di calendario
-              </Label>
-              <Input 
-                type="number" 
-                value={settings.monthlyBudget ?? ''} 
-                onChange={(e) => setSettings({ ...settings, monthlyBudget: e.target.value === '' ? '' : parseFloat(e.target.value) })}
-                className="rounded-2xl border-slate-100 h-14 text-xl font-black"
-              />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* ELENCO CONTI MODIFICABILE */}
-        <Card className="border-none shadow-xl rounded-[2.5rem]">
+      {/* ELENCO CONTI MODIFICABILE (il Budget Mensile è gestito solo in Parametri dell'App -> Budget) */}
+      <Card className="border-none shadow-xl rounded-[2.5rem]">
           <CardHeader className="flex flex-row items-center gap-3 pb-2">
             <div className="p-2 bg-emerald-50 text-emerald-600 rounded-xl"><Wallet size={20} /></div>
             <CardTitle className="text-lg">Conti</CardTitle>
@@ -396,11 +377,10 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
               </Button>
             </div>
             <p className="text-[10px] text-slate-400 font-medium">
-              Dopo aver aggiunto o rimosso un conto, clicca "Salva" in alto.
+              Dopo aver aggiunto o rimosso un conto, clicca "Salva" in alto. Il budget mensile è gestito in "Parametri dell'App → Budget".
             </p>
           </CardContent>
         </Card>
-      </div>
 
       {/* BACKUP: ESPORTA TUTTO & IMPORTA JSON (STEP 16) */}
       <Card className="border-none shadow-xl rounded-[2.5rem] bg-white">

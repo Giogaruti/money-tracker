@@ -1,7 +1,8 @@
 import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore";
 import { userQuery, userConfigDoc, userCheckinDocId } from "./userScope";
 import { getAuthorName, resolveAuthorDisplay } from "./authUser";
-import { createDefaultYearData, FERIE_CATEGORIES_META } from "./ferieUtils";
+import { createDefaultYearData, mergeHolidaysWithDefaults, FERIE_CATEGORIES_META } from "./ferieUtils";
+import { mergeBancaOreDocWithDefaults } from "./bancaOreUtils";
 
 export function hasParamValue(val) {
   if (val === "" || val === null || val === undefined) return false;
@@ -517,9 +518,10 @@ export function buildFerieConfigFromAppParams(baseFerieConfig, appParams) {
         }
       : baseYear.dotazioni || {};
 
-    const festivita = Array.isArray(appParams.orario?.festivitaPerAnno?.[yr])
+    const rawFestivita = Array.isArray(appParams.orario?.festivitaPerAnno?.[yr])
       ? appParams.orario.festivitaPerAnno[yr]
       : baseYear.festivita || [];
+    const festivita = mergeHolidaysWithDefaults(rawFestivita, yr);
 
     anni[yr] = { dotazioni, festivita };
   });
@@ -553,12 +555,13 @@ export function buildFerieConfigFromAppParams(baseFerieConfig, appParams) {
  * Fonde `ferie_banca_ore/main` (accrediti) con l'ancora e l'ordine scalo di `appParams`.
  */
 export function buildBancaOreDocFromAppParams(baseBancaOreDoc, appParams) {
-  if (!appParams?.bancaOre) return baseBancaOreDoc;
+  const normalizedBase = mergeBancaOreDocWithDefaults(baseBancaOreDoc);
+  if (!appParams?.bancaOre) return normalizedBase;
   const bo = appParams.bancaOre;
   const rawOre = bo.ancoraOre?.valore;
   const rawData = bo.ancoraOre?.decorrenza || "";
   return {
-    ...(baseBancaOreDoc || {}),
+    ...normalizedBase,
     ancora: {
       ore: hasParamValue(rawOre) ? Number(rawOre) : null,
       data: rawData,

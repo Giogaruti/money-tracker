@@ -79,19 +79,19 @@ function getCategoryShortLabel(catId) {
 function getCategoryBadgeClass(catId) {
   switch (catId) {
     case "ferie_giorni":
-      return "bg-emerald-100 text-emerald-800";
+      return "bc-ferie-cat-giorni";
     case "ferie_ore":
-      return "bg-teal-100 text-teal-800";
+      return "bc-ferie-cat-ore";
     case "ex_festivita":
-      return "bg-blue-100 text-blue-800";
+      return "bc-ferie-cat-exfest";
     case "art_39":
-      return "bg-indigo-100 text-indigo-800";
+      return "bc-ferie-cat-art39";
     case "banca_ore":
-      return "bg-violet-100 text-violet-800";
+      return "bc-ferie-cat-banca";
     case "assenze_giustificate":
-      return "bg-slate-200 text-slate-700";
+      return "bc-ferie-cat-giustificate";
     default:
-      return "bg-slate-100 text-slate-700";
+      return "bc-ferie-cat-giustificate";
   }
 }
 
@@ -308,9 +308,9 @@ export default function FerieRegistro({
         return;
       }
       finalUnita = form.unita || meta.unita;
-      // Regola Step 17: per i permessi a ore la quantità nel registro è quella SCALATA
-      finalQuantita =
-        finalUnita === "ore" ? calcOreScalate(parsedQ, roundUp) : parsedQ;
+      // Salva il valore esatto (interi o quarti d'ora) inserito nel campo "Ore scalate"
+      // (l'arrotondamento da "Ore effettive" avviene già in handleOreEffettiveChange)
+      finalQuantita = Math.round((parsedQ + Number.EPSILON) * 100) / 100;
     }
 
     // Se sono state indicate ore effettive, assicurati che compaiano nella nota
@@ -363,16 +363,26 @@ export default function FerieRegistro({
     }
   };
 
-  // Cambio rapido "Pianificato" -> "Fatto" con un solo pulsante
+  // Cambio stato "Pianificato" -> "Fatto" con conferma esplicita (evita click accidentali sul saldo)
   const handleMarkAsFatto = async (rec) => {
     if (!user) return;
+    const label = rec.voce || getCategoryShortLabel(rec.categoria);
+    const qtyText =
+      rec.quantita !== null && rec.quantita !== undefined && rec.quantita !== ""
+        ? ` (${rec.quantita} ${rec.unita || ""})`
+        : "";
+    const confirmed = window.confirm(
+      `Confermi di segnare come "Fatto" l'assenza del ${rec.data} — ${label}${qtyText}?\nIl saldo disponibile verrà aggiornato.`
+    );
+    if (!confirmed) return;
+
     try {
       await updateDoc(doc(db, "ferie_registro", rec.id), {
         stato: "Fatto",
         creato_da: user.uid, autore_nome: getAuthorName(user),
         updatedAt: Timestamp.now(),
       });
-      toast.success(`"${rec.voce || getCategoryShortLabel(rec.categoria)}" segnato come Fatto`);
+      toast.success(`"${label}" segnato come Fatto`);
     } catch (err) {
       console.error("Errore cambio stato:", err);
       toast.error("Errore nel cambio stato.");
@@ -555,8 +565,8 @@ export default function FerieRegistro({
                       <Input
                         id="reg-quantita"
                         type="number"
-                        step={isHourCategory ? "1" : "0.5"}
-                        min="0.5"
+                        step={isHourCategory ? "0.25" : "0.5"}
+                        min="0"
                         required
                         placeholder={isHourCategory ? "Es. 4" : "1"}
                         value={form.quantita}
@@ -578,8 +588,8 @@ export default function FerieRegistro({
                         <Input
                           id="reg-effettive"
                           type="number"
-                          step="0.5"
-                          min="0.5"
+                          step="0.25"
+                          min="0"
                           placeholder="Es. 3.5"
                           value={form.oreEffettive}
                           onChange={(e) => handleOreEffettiveChange(e.target.value)}
@@ -766,14 +776,14 @@ export default function FerieRegistro({
                     : rec.data;
 
                 return (
-                  <TableRow key={rec.id} className="hover:bg-slate-50/60">
+                  <TableRow key={rec.id} className="bc-ferie-row">
                     <TableCell className="pl-6 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-xs font-black text-slate-900 capitalize">
                           {dateFormatted}
                         </span>
                         {isMisto && (
-                          <Badge className="bg-purple-100 text-purple-800 hover:bg-purple-100 border-none text-[8px] font-black uppercase px-1.5 py-0.5 flex items-center gap-0.5">
+                          <Badge className="bc-ferie-cat-misto text-[8px] font-black uppercase px-1.5 py-0.5 flex items-center gap-0.5">
                             <Sparkles size={8} /> Misto
                           </Badge>
                         )}
@@ -781,7 +791,7 @@ export default function FerieRegistro({
                     </TableCell>
                     <TableCell className="py-3">
                       <Badge
-                        className={`${getCategoryBadgeClass(rec.categoria)} hover:opacity-90 border-none text-[9px] font-black uppercase`}
+                        className={`${getCategoryBadgeClass(rec.categoria)} text-[9px] font-black uppercase`}
                       >
                         {getCategoryShortLabel(rec.categoria)}
                       </Badge>
@@ -798,11 +808,11 @@ export default function FerieRegistro({
                     </TableCell>
                     <TableCell className="py-3">
                       {rec.stato === "Fatto" ? (
-                        <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-none text-[9px] font-black uppercase flex items-center gap-1 w-fit">
+                        <Badge className="bc-ferie-stato-fatto text-[9px] font-black uppercase flex items-center gap-1 w-fit">
                           <CheckCircle2 size={10} /> Fatto
                         </Badge>
                       ) : (
-                        <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-none text-[9px] font-black uppercase flex items-center gap-1 w-fit">
+                        <Badge className="bc-ferie-stato-pianificato text-[9px] font-black uppercase flex items-center gap-1 w-fit">
                           <Clock size={10} /> Pianificato
                         </Badge>
                       )}
@@ -818,23 +828,23 @@ export default function FerieRegistro({
                       )}
                     </TableCell>
                     <TableCell className="text-right pr-6 py-3">
-                      <div className="flex items-center justify-end gap-1">
+                      <div className="flex items-center justify-end gap-1.5">
                         {rec.stato === "Pianificato" && (
                           <Button
                             type="button"
                             size="sm"
                             onClick={() => handleMarkAsFatto(rec)}
-                            title="Segna come Fatto"
-                            className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[9px] font-black uppercase"
+                            title="Segna come Fatto (richiede conferma)"
+                            className="bc-ferie-action-fatto h-8 px-3 rounded-xl text-[10px] font-black uppercase tracking-wide"
                           >
-                            <Check size={11} className="mr-1" /> Fatto
+                            <Check size={12} className="mr-1" /> Segna fatto
                           </Button>
                         )}
                         <button
                           type="button"
                           onClick={() => handleEditRow(rec)}
                           title="Modifica assenza"
-                          className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg"
+                          className="bc-ferie-icon-btn bc-ferie-icon-edit p-2 rounded-lg"
                         >
                           <Edit2 size={14} />
                         </button>
@@ -842,7 +852,7 @@ export default function FerieRegistro({
                           type="button"
                           onClick={() => handleDeleteRow(rec)}
                           title="Elimina assenza"
-                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+                          className="bc-ferie-icon-btn bc-ferie-icon-delete p-2 rounded-lg"
                         >
                           <Trash2 size={14} />
                         </button>
@@ -869,5 +879,7 @@ export default function FerieRegistro({
     </div>
   );
 }
+
+
 
 

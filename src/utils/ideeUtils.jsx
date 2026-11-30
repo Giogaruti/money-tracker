@@ -21,45 +21,45 @@ export const IDEE_PRIORITA = ["Bassa", "Normale", "Alta"];
 export function getStatoBadgeClass(stato) {
   switch (stato) {
     case "Nuova":
-      return "bg-blue-100 text-blue-800";
+      return "bc-idea-stato-nuova";
     case "Da valutare":
-      return "bg-amber-100 text-amber-800";
+      return "bc-idea-stato-valutare";
     case "In corso":
-      return "bg-violet-100 text-violet-800";
+      return "bc-idea-stato-corso";
     case "Fatta":
-      return "bg-emerald-100 text-emerald-800";
+      return "bc-idea-stato-fatta";
     case "Scartata":
-      return "bg-slate-200 text-slate-600";
+      return "bc-idea-stato-scartata";
     default:
-      return "bg-slate-100 text-slate-700";
+      return "bc-idea-stato-scartata";
   }
 }
 
 export function getStatoActiveButtonClass(stato) {
   switch (stato) {
     case "Nuova":
-      return "bg-blue-600 text-white shadow-sm";
+      return "bc-idea-stato-nuova shadow-sm";
     case "Da valutare":
-      return "bg-amber-500 text-white shadow-sm";
+      return "bc-idea-stato-valutare shadow-sm";
     case "In corso":
-      return "bg-violet-600 text-white shadow-sm";
+      return "bc-idea-stato-corso shadow-sm";
     case "Fatta":
-      return "bg-emerald-600 text-white shadow-sm";
+      return "bc-idea-stato-fatta shadow-sm";
     case "Scartata":
-      return "bg-slate-600 text-white shadow-sm";
+      return "bc-idea-stato-scartata shadow-sm";
     default:
-      return "bg-slate-900 text-white shadow-sm";
+      return "bc-idea-stato-nuova shadow-sm";
   }
 }
 
 export function getPrioritaBadgeClass(priorita) {
   switch (priorita) {
     case "Alta":
-      return "bg-rose-100 text-rose-700";
+      return "bc-idea-priorita-alta";
     case "Bassa":
-      return "bg-slate-100 text-slate-500";
+      return "bc-idea-priorita-bassa";
     default:
-      return "bg-sky-100 text-sky-800";
+      return "bc-idea-priorita-normale";
   }
 }
 
@@ -150,3 +150,4 @@ export const DEMO_IDEAS = [
     commenti: [],
   },
 ];
+

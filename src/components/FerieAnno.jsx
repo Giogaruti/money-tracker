@@ -35,14 +35,14 @@ function getCategoryName(catId) {
 }
 
 const LEGEND_ITEMS = [
-  { label: "Festività", cls: "bg-pink-200 text-pink-900" },
-  { label: "Possibile ponte", cls: "bg-sky-200 text-sky-900" },
-  { label: "Ferie fatte", cls: "bg-blue-600 text-white" },
-  { label: "Ferie pianificate", cls: "bg-indigo-200 text-indigo-900 ring-1 ring-indigo-400" },
-  { label: "Misto", cls: "bg-purple-500 text-white" },
-  { label: "Venerdì perm. ore", cls: "bg-yellow-300 text-yellow-950" },
-  { label: "Pre-ferie", cls: "bg-emerald-200 text-emerald-900" },
-  { label: "Giustificata", cls: "bg-orange-300 text-orange-950" },
+  { label: "Festività", cls: "bc-anno-festivita" },
+  { label: "Possibile ponte", cls: "bc-anno-ponte" },
+  { label: "Ferie fatte", cls: "bc-anno-fatto" },
+  { label: "Ferie pianificate", cls: "bc-anno-pianificato" },
+  { label: "Misto", cls: "bc-anno-misto" },
+  { label: "Venerdì perm. ore", cls: "bc-anno-venerdi" },
+  { label: "Pre-ferie", cls: "bc-anno-preferie" },
+  { label: "Giustificata", cls: "bc-anno-giustificata" },
 ];
 
 export default function FerieAnno({
@@ -124,24 +124,23 @@ export default function FerieAnno({
           const allFatto = dayRecords.every((r) => r.stato === "Fatto");
 
           if (isMisto) {
-            cellClass = "bg-purple-500 text-white font-black";
+            cellClass = "bc-anno-misto font-black";
             tag = "Misto";
           } else if (hasGiustificata) {
-            cellClass = "bg-orange-300 text-orange-950 font-black";
+            cellClass = "bc-anno-giustificata font-black";
             tag = "Assenza giustificata";
           } else if (isFridayHourPerm) {
-            cellClass = "bg-yellow-300 text-yellow-950 font-black";
+            cellClass = "bc-anno-venerdi font-black";
             tag = "Venerdì permesso a ore";
           } else if (allFatto) {
-            cellClass = "bg-blue-600 text-white font-black";
+            cellClass = "bc-anno-fatto font-black";
             tag = "Ferie / permesso (Fatto)";
           } else {
-            cellClass =
-              "bg-indigo-200 text-indigo-950 font-black ring-1 ring-inset ring-indigo-400";
+            cellClass = "bc-anno-pianificato font-black";
             tag = "Ferie / permesso (Pianificato)";
           }
         } else if (holiday && holiday.tipo !== "semi_festivo") {
-          cellClass = "bg-pink-200 text-pink-900 font-black";
+          cellClass = "bc-anno-festivita font-black";
           tag = holiday.nome;
         } else if (!isWeekend) {
           // Controlla se è possibile ponte (giorno lavorativo tra due giorni non lavorativi)
@@ -153,13 +152,13 @@ export default function FerieAnno({
           const isPreFerie = absenceDates.has(nextIso);
 
           if (isPreFerie) {
-            cellClass = "bg-emerald-200 text-emerald-900 font-black";
+            cellClass = "bc-anno-preferie font-black";
             tag = "Giorno pre-ferie";
           } else if (isPonte) {
-            cellClass = "bg-sky-200 text-sky-900 font-black";
+            cellClass = "bc-anno-ponte font-black";
             tag = "Possibile ponte";
           } else if (holiday && holiday.tipo === "semi_festivo") {
-            cellClass = "bg-pink-100 text-pink-800 font-bold ring-1 ring-inset ring-pink-300";
+            cellClass = "bc-anno-semifestivo font-bold";
             tag = holiday.nome;
           }
         }
@@ -372,3 +371,4 @@ export default function FerieAnno({
     </div>
   );
 }
+

@@ -258,7 +258,10 @@ body,
 .basecamp-theme .bg-blue-700,
 .basecamp-theme .bc-btn-primary,
 .basecamp-theme .bc-nav-active,
-[role="dialog"] .bg-blue-600 {
+[role="dialog"] .bg-blue-600,
+[role="dialog"] .bg-blue-700,
+[role="dialog"] .bg-slate-900,
+[role="dialog"] .bc-btn-primary {
   background-color: var(--bc-accent) !important;
   color: var(--bc-accent-fg) !important;
   border-color: var(--bc-accent) !important;
@@ -266,12 +269,19 @@ body,
 
 .basecamp-theme .bg-blue-600:hover,
 .basecamp-theme .hover\:bg-blue-700:hover,
-.basecamp-theme .bc-btn-primary:hover {
+.basecamp-theme .bc-btn-primary:hover,
+[role="dialog"] .bg-blue-600:hover,
+[role="dialog"] .bg-blue-700:hover,
+[role="dialog"] .bg-slate-900:hover,
+[role="dialog"] .bc-btn-primary:hover {
   filter: brightness(0.92);
 }
 
 .basecamp-theme .bc-nav-active svg,
-.basecamp-theme .bg-blue-600 svg {
+.basecamp-theme .bg-blue-600 svg,
+[role="dialog"] .bg-blue-600 svg,
+[role="dialog"] .bg-slate-900 svg,
+[role="dialog"] .bc-btn-primary svg {
   color: var(--bc-accent-fg) !important;
 }
 
@@ -384,6 +394,8 @@ body,
 
 .basecamp-theme .hover\:bg-slate-50:hover,
 .basecamp-theme .hover\:bg-slate-100:hover,
+.basecamp-theme .hover\:bg-slate-50\/50:hover,
+.basecamp-theme .hover\:bg-slate-50\/60:hover,
 .basecamp-theme .hover\:bg-slate-50\/70:hover,
 .basecamp-theme .hover\:bg-slate-50\/80:hover {
   background-color: var(--bc-surface-2) !important;
@@ -393,4 +405,437 @@ body,
   background-color: var(--bc-surface-2) !important;
   color: var(--bc-text) !important;
   border-color: var(--bc-border) !important;
+}
+
+/* ==========================================================================
+   TAG STATO E PRIORITA' SEZIONE IDEE (PASSO 44 — alto contrasto Basecamp)
+   Coerenti col brand: antracite (#0e1116/#1f2630), bianco ghiaccio (#eef4f8),
+   verde aurora (var(--bc-accent) + var(--bc-accent-fg)).
+   ========================================================================== */
+.basecamp-theme .bc-idea-stato-nuova,
+.bc-idea-stato-nuova {
+  background-color: var(--bc-accent) !important;
+  color: var(--bc-accent-fg) !important;
+  border: 1px solid var(--bc-accent) !important;
+}
+
+.basecamp-theme .bc-idea-stato-valutare,
+.bc-idea-stato-valutare {
+  background-color: #d97706 !important;
+  color: #0e1116 !important;
+  border: 1px solid #f59e0b !important;
+}
+
+.basecamp-theme .bc-idea-stato-corso,
+.bc-idea-stato-corso {
+  background-color: #6d28d9 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #8b5cf6 !important;
+}
+
+.basecamp-theme .bc-idea-stato-fatta,
+.bc-idea-stato-fatta {
+  background-color: #065f46 !important;
+  color: #eef4f8 !important;
+  border: 1px solid var(--bc-accent) !important;
+}
+
+.basecamp-theme .bc-idea-stato-scartata,
+.bc-idea-stato-scartata {
+  background-color: #262f3d !important;
+  color: #cbd5e1 !important;
+  border: 1px solid #475569 !important;
+}
+
+.basecamp-theme .bc-idea-priorita-alta,
+.bc-idea-priorita-alta {
+  background-color: #be123c !important;
+  color: #eef4f8 !important;
+  border: 1px solid #fb7185 !important;
+}
+
+.basecamp-theme .bc-idea-priorita-normale,
+.bc-idea-priorita-normale {
+  background-color: var(--bc-surface-2) !important;
+  color: var(--bc-text) !important;
+  border: 1px solid var(--bc-border) !important;
+}
+
+.basecamp-theme .bc-idea-priorita-bassa,
+.bc-idea-priorita-bassa {
+  background-color: var(--bc-surface) !important;
+  color: #cbd5e1 !important;
+  border: 1px solid #334155 !important;
+}
+
+/* ==========================================================================
+   REGISTRO FERIE: CATEGORIE, STATI, HOVER RIGA E AZIONI (PASSO 46)
+   Alto contrasto coerente col brand (antracite, bianco ghiaccio, verde aurora)
+   ========================================================================== */
+.basecamp-theme .bc-ferie-cat-giorni {
+  background-color: #065f46 !important;
+  color: #eef4f8 !important;
+  border: 1px solid var(--bc-accent) !important;
+}
+
+.basecamp-theme .bc-ferie-cat-ore {
+  background-color: #115e59 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #2dd4bf !important;
+}
+
+.basecamp-theme .bc-ferie-cat-exfest {
+  background-color: #1d4ed8 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #60a5fa !important;
+}
+
+.basecamp-theme .bc-ferie-cat-art39 {
+  background-color: #4338ca !important;
+  color: #eef4f8 !important;
+  border: 1px solid #818cf8 !important;
+}
+
+.basecamp-theme .bc-ferie-cat-banca {
+  background-color: #6d28d9 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #a78bfa !important;
+}
+
+.basecamp-theme .bc-ferie-cat-giustificate {
+  background-color: #262f3d !important;
+  color: #eef4f8 !important;
+  border: 1px solid #475569 !important;
+}
+
+.basecamp-theme .bc-ferie-cat-misto {
+  background-color: #7e22ce !important;
+  color: #eef4f8 !important;
+  border: 1px solid #c084fc !important;
+}
+
+.basecamp-theme .bc-ferie-stato-fatto {
+  background-color: rgba(46, 230, 166, 0.16) !important;
+  color: var(--bc-accent) !important;
+  border: 1px solid var(--bc-accent-border) !important;
+}
+
+.basecamp-theme .bc-ferie-stato-pianificato {
+  background-color: rgba(245, 158, 11, 0.18) !important;
+  color: #fcd34d !important;
+  border: 1px solid rgba(245, 158, 11, 0.5) !important;
+}
+
+/* Pulsante azione "Segna fatto" inequivocabile (stile bottone Basecamp) */
+.basecamp-theme .bc-ferie-action-fatto {
+  background-color: var(--bc-accent) !important;
+  color: var(--bc-accent-fg) !important;
+  border: 1.5px solid var(--bc-accent) !important;
+  box-shadow: 0 2px 8px rgba(46, 230, 166, 0.22) !important;
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.1s ease;
+}
+
+.basecamp-theme .bc-ferie-action-fatto:hover {
+  filter: brightness(0.92);
+}
+
+.basecamp-theme .bc-ferie-action-fatto svg {
+  color: var(--bc-accent-fg) !important;
+}
+
+/* Hover riga tabella Registro Ferie: superficie scura elevata + testo e icone sempre leggibili */
+.basecamp-theme .bc-ferie-row {
+  background-color: var(--bc-surface) !important;
+  transition: background-color 0.15s ease;
+}
+
+.basecamp-theme .bc-ferie-row:hover {
+  background-color: var(--bc-surface-2) !important;
+}
+
+.basecamp-theme .bc-ferie-row:hover .text-slate-600,
+.basecamp-theme .bc-ferie-row:hover .text-slate-500 {
+  color: #cbd5e1 !important;
+}
+
+/* Bottoni icona Modifica / Elimina nella riga */
+.basecamp-theme .bc-ferie-icon-btn {
+  color: #cbd5e1 !important;
+  background-color: transparent !important;
+  border: 1px solid transparent !important;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.basecamp-theme .bc-ferie-row:hover .bc-ferie-icon-btn {
+  color: var(--bc-text) !important;
+  background-color: rgba(238, 244, 248, 0.08) !important;
+  border-color: var(--bc-border) !important;
+}
+
+.basecamp-theme .bc-ferie-icon-edit:hover {
+  color: var(--bc-accent) !important;
+  background-color: var(--bc-accent-soft) !important;
+  border-color: var(--bc-accent-border) !important;
+}
+
+.basecamp-theme .bc-ferie-icon-delete:hover {
+  color: #f87171 !important;
+  background-color: rgba(248, 113, 113, 0.16) !important;
+  border-color: rgba(248, 113, 113, 0.45) !important;
+}
+
+/* ==========================================================================
+   SISTEMA GLOBALE TAG, PILL & BADGE AD ALTO CONTRASTO (PASSO 48)
+   Copre TUTTE le sezioni (Festività, Ferie, Idee, Viaggi, Soldi, Palestra,
+   Home, Impostazioni, Trofei) eliminando ogni testo chiaro su pill chiara
+   o testo scuro su sfondo scuro. Coerente col brand Basecamp.
+   ========================================================================== */
+
+/* 1. Safety-net globale per tutte le classi Tailwind pastel non coperte prima */
+.basecamp-theme .bg-blue-100,
+.basecamp-theme .bg-blue-50\/80,
+.basecamp-theme .hover\:bg-blue-100:hover,
+[role="dialog"] .bg-blue-100 {
+  background-color: #1e3a5f !important;
+  color: #eef4f8 !important;
+  border-color: #3b82f6 !important;
+}
+
+.basecamp-theme .bg-indigo-100,
+.basecamp-theme .bg-indigo-50\/40,
+.basecamp-theme .hover\:bg-indigo-100:hover,
+[role="dialog"] .bg-indigo-100,
+[role="dialog"] .bg-indigo-50\/40 {
+  background-color: #312e81 !important;
+  color: #eef4f8 !important;
+  border-color: #6366f1 !important;
+}
+
+.basecamp-theme .text-indigo-800,
+.basecamp-theme .text-indigo-900,
+[role="dialog"] .text-indigo-800 {
+  color: #e0e7ff !important;
+}
+
+.basecamp-theme .bg-violet-100,
+.basecamp-theme .bg-purple-100,
+[role="dialog"] .bg-violet-100 {
+  background-color: #4c1d95 !important;
+  color: #eef4f8 !important;
+  border-color: #8b5cf6 !important;
+}
+
+.basecamp-theme .text-violet-700,
+.basecamp-theme .text-violet-800,
+.basecamp-theme .text-purple-800 {
+  color: #ede9fe !important;
+}
+
+.basecamp-theme .bg-sky-100,
+.basecamp-theme .bg-teal-100 {
+  background-color: #115e59 !important;
+  color: #eef4f8 !important;
+  border-color: #2dd4bf !important;
+}
+
+.basecamp-theme .bg-pink-50,
+.basecamp-theme .bg-pink-50\/50,
+.basecamp-theme .bg-pink-100,
+.basecamp-theme .bg-pink-200,
+.basecamp-theme .hover\:bg-pink-200:hover {
+  background-color: #831843 !important;
+  color: #fdf2f8 !important;
+  border-color: #f472b6 !important;
+}
+
+.basecamp-theme .text-pink-700,
+.basecamp-theme .text-pink-800,
+.basecamp-theme .text-pink-900 {
+  color: #fbcfe8 !important;
+}
+
+.basecamp-theme .bg-orange-50 {
+  background-color: rgba(249, 115, 22, 0.16) !important;
+  color: #fed7aa !important;
+}
+
+.basecamp-theme .bg-amber-50\/30,
+.basecamp-theme .bg-amber-200,
+.basecamp-theme .hover\:bg-amber-200:hover,
+[role="dialog"] .bg-amber-200 {
+  background-color: rgba(217, 119, 6, 0.28) !important;
+  color: #fde68a !important;
+  border-color: rgba(245, 158, 11, 0.55) !important;
+}
+
+.basecamp-theme .bg-amber-500,
+[role="dialog"] .bg-amber-500 {
+  background-color: #d97706 !important;
+  color: #0e1116 !important;
+}
+
+.basecamp-theme .bg-emerald-50\/40,
+.basecamp-theme .bg-emerald-200,
+.basecamp-theme .bg-emerald-200\/50 {
+  background-color: var(--bc-accent-soft) !important;
+  color: var(--bc-text) !important;
+  border-color: var(--bc-accent-border) !important;
+}
+
+.basecamp-theme .bg-slate-50\/50 {
+  background-color: var(--bc-surface-2) !important;
+  color: var(--bc-text) !important;
+}
+
+.basecamp-theme .text-yellow-800 {
+  color: #fde68a !important;
+}
+
+/* 2. Festività, Chiusure e Semi-festivi (Ferie.jsx) */
+.basecamp-theme .bc-holiday-nazionale {
+  background-color: #065f46 !important;
+  color: #eef4f8 !important;
+  border: 1px solid var(--bc-accent) !important;
+}
+
+.basecamp-theme .bc-holiday-chiusura {
+  background-color: #d97706 !important;
+  color: #0e1116 !important;
+  border: 1px solid #f59e0b !important;
+}
+
+.basecamp-theme .bc-holiday-semifestivo {
+  background-color: #1d4ed8 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #60a5fa !important;
+}
+
+.basecamp-theme .bc-holiday-locale {
+  background-color: #4338ca !important;
+  color: #eef4f8 !important;
+  border: 1px solid #818cf8 !important;
+}
+
+/* 3. Stati Viaggi Pianificati (Vacanze.jsx) */
+.basecamp-theme .bc-trip-fatto {
+  background-color: #065f46 !important;
+  color: #eef4f8 !important;
+  border: 1px solid var(--bc-accent) !important;
+}
+
+.basecamp-theme .bc-trip-prenotato {
+  background-color: var(--bc-accent) !important;
+  color: var(--bc-accent-fg) !important;
+  border: 1px solid var(--bc-accent) !important;
+}
+
+.basecamp-theme .bc-trip-pianificato {
+  background-color: #1d4ed8 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #60a5fa !important;
+}
+
+.basecamp-theme .bc-trip-obiettivo {
+  background-color: #6d28d9 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #a78bfa !important;
+}
+
+.basecamp-theme .bc-trip-forse {
+  background-color: #d97706 !important;
+  color: #0e1116 !important;
+  border: 1px solid #f59e0b !important;
+}
+
+.basecamp-theme .bc-trip-idea {
+  background-color: #262f3d !important;
+  color: #eef4f8 !important;
+  border: 1px solid #475569 !important;
+}
+
+/* 4. Vista Anno Ferie — Legenda e Celle Calendario (FerieAnno.jsx) */
+.basecamp-theme .bc-anno-festivita {
+  background-color: #9d174d !important;
+  color: #eef4f8 !important;
+  border: 1px solid #f472b6 !important;
+}
+
+.basecamp-theme .bc-anno-semifestivo {
+  background-color: #831843 !important;
+  color: #fbcfe8 !important;
+  border: 1px solid #ec4899 !important;
+}
+
+.basecamp-theme .bc-anno-ponte {
+  background-color: #0369a1 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #38bdf8 !important;
+}
+
+.basecamp-theme .bc-anno-fatto {
+  background-color: var(--bc-accent) !important;
+  color: var(--bc-accent-fg) !important;
+  border: 1px solid var(--bc-accent) !important;
+}
+
+.basecamp-theme .bc-anno-pianificato {
+  background-color: #3730a3 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #818cf8 !important;
+}
+
+.basecamp-theme .bc-anno-misto {
+  background-color: #7e22ce !important;
+  color: #eef4f8 !important;
+  border: 1px solid #c084fc !important;
+}
+
+.basecamp-theme .bc-anno-venerdi {
+  background-color: #ca8a04 !important;
+  color: #0e1116 !important;
+  border: 1px solid #facc15 !important;
+}
+
+.basecamp-theme .bc-anno-preferie {
+  background-color: #065f46 !important;
+  color: #eef4f8 !important;
+  border: 1px solid var(--bc-accent) !important;
+}
+
+.basecamp-theme .bc-anno-giustificata {
+  background-color: #9a3412 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #fb923c !important;
+}
+
+/* 5. Trofei — Badge gradi (Trofei.jsx) */
+.basecamp-theme .bc-trofeo-bronze {
+  background-color: #92400e !important;
+  color: #eef4f8 !important;
+  border: 1px solid #f59e0b !important;
+}
+
+.basecamp-theme .bc-trofeo-silver {
+  background-color: #cbd5e1 !important;
+  color: #0e1116 !important;
+  border: 1px solid #eef4f8 !important;
+}
+
+.basecamp-theme .bc-trofeo-gold {
+  background-color: #eab308 !important;
+  color: #0e1116 !important;
+  border: 1px solid #fef08a !important;
+}
+
+.basecamp-theme .bc-trofeo-diamond {
+  background-color: #22d3ee !important;
+  color: #071a14 !important;
+  border: 1px solid #a5f3fc !important;
+}
+
+.basecamp-theme .bc-trofeo-legend {
+  background-color: #7e22ce !important;
+  color: #eef4f8 !important;
+  border: 1px solid #c084fc !important;
 }

@@ -68,7 +68,7 @@ const INITIAL_PERIODS_2027 = [
     dal: "2027-10-01",
     al: "2027-10-04",
     attivo: true,
-    nota: "Venerdì + Lunedì",
+    nota: "Venerdì 01/10 (04/10 San Francesco festivo)",
   },
   {
     id: "p2027_dic",
@@ -80,7 +80,7 @@ const INITIAL_PERIODS_2027 = [
   },
 ];
 
-function expandPeriodWorkingDays(dalIso, alIso, holidaysSet, fridayHours = 5) {
+function expandPeriodWorkingDays(dalIso, alIso, holidaysByYear, fridayHours = 5) {
   if (!dalIso || !alIso) return { giorniLunGio: 0, venerdiCount: 0, oreVenerdi: 0, dates: [] };
   const start = new Date(dalIso + "T12:00:00");
   const end = new Date(alIso + "T12:00:00");
@@ -101,8 +101,10 @@ function expandPeriodWorkingDays(dalIso, alIso, holidaysSet, fridayHours = 5) {
     const d = String(curr.getDate()).padStart(2, "0");
     const iso = `${y}-${m}-${d}`;
     const dow = curr.getDay(); // 0=Dom, 1=Lun..4=Gio, 5=Ven, 6=Sab
+    const yearHolidaysSet =
+      typeof holidaysByYear === "function" ? holidaysByYear(String(y)) : holidaysByYear;
 
-    if (dow !== 0 && dow !== 6 && !holidaysSet.has(iso)) {
+    if (dow !== 0 && dow !== 6 && !(yearHolidaysSet && yearHolidaysSet.has(iso))) {
       if (dow === 5) {
         venerdiCount++;
         dates.push({ iso, type: "venerdi", qty: fridayHours, unita: "ore" });
@@ -165,13 +167,25 @@ export default function FeriePiano2027({ config }) {
   const rawFri = config?.orario?.blocchi?.venerdiIntero;
   const fridayHours = rawFri !== null && rawFri !== undefined && rawFri !== "" ? Number(rawFri) : null;
 
-  const holidays2027Set = useMemo(() => {
-    const list = config?.anni?.["2027"]?.festivita || [];
-    const set = new Set();
-    list.forEach((h) => {
-      if (h.data && h.tipo !== "semi_festivo") set.add(h.data);
-    });
-    return set;
+  // Legge festività nazionali, festivi locali e chiusure aziendali SOLO dalla pagina Festività (config)
+  const getHolidaysSetForYear = useMemo(() => {
+    const cache = new Map();
+    return (yearStr) => {
+      const y = String(yearStr || "2027");
+      if (cache.has(y)) return cache.get(y);
+      const list = Array.isArray(config?.anni?.[y]?.festivita)
+        ? config.anni[y].festivita
+        : [];
+      const set = new Set();
+      list.forEach((h) => {
+        const iso = String(h?.data || "").trim().slice(0, 10);
+        if (iso && h?.tipo !== "semi_festivo") {
+          set.add(iso);
+        }
+      });
+      cache.set(y, set);
+      return set;
+    };
   }, [config]);
 
   // Dotazioni 2027 lette dalle Impostazioni (se vuote -> null / "da definire")
@@ -197,10 +211,10 @@ export default function FeriePiano2027({ config }) {
   // Calcolo live dei periodi
   const enrichedPeriods = useMemo(() => {
     return activeList.map((p) => {
-      const calc = expandPeriodWorkingDays(p.dal, p.al, holidays2027Set, fridayHours ?? 0);
+      const calc = expandPeriodWorkingDays(p.dal, p.al, getHolidaysSetForYear, fridayHours ?? 0);
       return { ...p, ...calc };
     });
-  }, [activeList, holidays2027Set, fridayHours]);
+  }, [activeList, getHolidaysSetForYear, fridayHours]);
 
   const totals = useMemo(() => {
     const activeOnly = enrichedPeriods.filter((p) => p.attivo !== false);
@@ -619,5 +633,7 @@ export default function FeriePiano2027({ config }) {
     </div>
   );
 }
+
+
 
 

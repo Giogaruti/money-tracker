@@ -52,6 +52,7 @@ export const FERIE_CATEGORIES_META = [
 
 export const HOLIDAY_TYPES = [
   { id: "festivita_nazionale", label: "Festività nazionale" },
+  { id: "festivo_locale", label: "Festivo locale" },
   { id: "chiusura_aziendale", label: "Chiusura aziendale" },
   { id: "semi_festivo", label: "Semi-festivo" },
 ];
@@ -72,6 +73,7 @@ export function createDefaultHolidays2026() {
     { id: "h_2026_05_01", data: "2026-05-01", nome: "Festa dei Lavoratori", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2026_06_02", data: "2026-06-02", nome: "Festa della Repubblica", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2026_08_15", data: "2026-08-15", nome: "Ferragosto", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
+    { id: "h_2026_10_04", data: "2026-10-04", nome: "San Francesco d'Assisi (L. 151/2025)", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2026_11_01", data: "2026-11-01", nome: "Tutti i Santi", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2026_11_02", data: "2026-11-02", nome: "Giornata semi-festiva (02/11)", tipo: "semi_festivo", orario: "08:30-12:00", oreEffettive: 3.5, oreScalate: 4 },
     { id: "h_2026_12_08", data: "2026-12-08", nome: "Immacolata Concezione", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
@@ -92,11 +94,36 @@ export function createDefaultHolidays2027() {
     { id: "h_2027_05_01", data: "2027-05-01", nome: "Festa dei Lavoratori", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2027_06_02", data: "2027-06-02", nome: "Festa della Repubblica", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2027_08_15", data: "2027-08-15", nome: "Ferragosto", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
+    { id: "h_2027_10_04", data: "2027-10-04", nome: "San Francesco", tipo: "festivo_locale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2027_11_01", data: "2027-11-01", nome: "Tutti i Santi", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2027_12_08", data: "2027-12-08", nome: "Immacolata Concezione", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2027_12_25", data: "2027-12-25", nome: "Natale", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2027_12_26", data: "2027-12-26", nome: "Santo Stefano", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
   ];
+}
+
+
+export function getDefaultHolidaysForYear(yearStr) {
+  const y = String(yearStr || "");
+  if (y === "2026") return createDefaultHolidays2026();
+  if (y === "2027") return createDefaultHolidays2027();
+  return [];
+}
+
+/**
+ * Unisce le festività salvate per un anno con eventuali festività nazionali di default
+ * mancanti (es. 04/10 San Francesco d'Assisi, L. 151/2025), senza duplicare date già presenti.
+ */
+export function mergeHolidaysWithDefaults(savedList, yearStr) {
+  const base = Array.isArray(savedList) ? savedList : [];
+  const defaults = getDefaultHolidaysForYear(yearStr);
+  if (defaults.length === 0) return base;
+  const existingDates = new Set(base.map((h) => h?.data).filter(Boolean));
+  const missing = defaults.filter((d) => d.data && !existingDates.has(d.data));
+  if (missing.length === 0) return base;
+  return [...base, ...missing].sort((a, b) =>
+    String(a.data || "").localeCompare(String(b.data || ""))
+  );
 }
 
 export function createDefaultYearData(yearStr) {
@@ -174,3 +201,4 @@ export function createInitialFerieConfig() {
     },
   };
 }
+

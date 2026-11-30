@@ -13,6 +13,7 @@ import {
 import {
   formatCurrency,
   computeMonthlyBudgetStatus,
+  getBudgetMonthForDate,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
@@ -26,12 +27,11 @@ import {
   buildBancaOreDocFromAppParams,
 } from "../utils/appParamsUtils";
 import { FERIE_CATEGORIES_META, createInitialFerieConfig } from "../utils/ferieUtils";
-import { computeBancaOreState, formatOre } from "../utils/bancaOreUtils";
+import { computeBancaOreState, formatOre, mergeBancaOreDocWithDefaults } from "../utils/bancaOreUtils";
 import { toMillis } from "../utils/ideeUtils";
 import { formatIsoDateIt } from "../utils/palestraUtils";
 import { APP_SECTIONS, getSectionName } from "../utils/sectionsConfig";
 import { SectionIcon } from "./BrandIcons";
-import Logo from "./Logo";
 
 const ITALIAN_MONTHS = {
   gennaio: 0, febbraio: 1, marzo: 2, aprile: 3, maggio: 4, giugno: 5,
@@ -131,8 +131,7 @@ export default function Home({
     const unsubBancaOre = onSnapshot(
       userConfigDoc(db, "ferie_banca_ore", user.uid),
       (snap) => {
-        if (snap.exists()) setRawBancaOreDoc(snap.data());
-        else setRawBancaOreDoc(null);
+        setRawBancaOreDoc(mergeBancaOreDocWithDefaults(snap.exists() ? snap.data() : null));
       },
       onErr("ferie_banca_ore")
     );
@@ -178,16 +177,20 @@ export default function Home({
   // 1. SOLDI (stessa funzione condivisa di calcolo budget della dashboard Soldi)
   // =========================================================================
   const refundsMap = useMemo(() => getLinkedRefundsMap(transactions), [transactions]);
+  const activeBudgetPeriod = useMemo(
+    () => getBudgetMonthForDate(oggi, transactions, appParams),
+    [transactions, appParams]
+  );
   const budgetStatus = useMemo(
     () =>
       computeMonthlyBudgetStatus(
         transactions,
         settings,
         appParams,
-        currentYear,
-        currentMonthIdx
+        activeBudgetPeriod.year,
+        activeBudgetPeriod.monthIdx
       ),
-    [transactions, settings, appParams, currentYear, currentMonthIdx]
+    [transactions, settings, appParams, activeBudgetPeriod]
   );
 
   const soldiSummary = useMemo(() => {
@@ -198,17 +201,7 @@ export default function Home({
     });
 
     const monthExpenses = monthTxs.filter((t) => getTransactionTipo(t) === "uscita");
-    const monthIncomes = monthTxs.filter((t) => {
-      const tipo = getTransactionTipo(t);
-      return tipo === "entrata" || (tipo === "rimborso" && !t.rimborsa_movimento);
-    });
-
-    const totalOut = monthExpenses.reduce(
-      (sum, t) => sum + getNetExpenseAmount(t, refundsMap),
-      0
-    );
-    const totalIn = monthIncomes.reduce((sum, t) => sum + Number(t.amount || 0), 0);
-    const saldoMese = Math.round((totalIn - totalOut + Number.EPSILON) * 100) / 100;
+    const saldoMese = budgetStatus.monthNetBalance;
 
     const pendingSubs = subscriptions
       .filter((s) => isSubscriptionActiveInMonth(s, currentYear, currentMonthIdx))
@@ -222,7 +215,7 @@ export default function Home({
       saldoMese,
       nextRenewal,
     };
-  }, [transactions, subscriptions, refundsMap, currentYear, currentMonthIdx]);
+  }, [transactions, subscriptions, budgetStatus, currentYear, currentMonthIdx]);
 
   // =========================================================================
   // 2. FERIE
@@ -360,18 +353,9 @@ export default function Home({
       {/* HEADER */}
       <header className="space-y-1">
         <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-center gap-2.5">
-  <Logo
-    variant={brand?.logoVariant || "peak"}
-    size={28}
-    color={brand?.accentColor}
-    bgColor={brand?.bgColor}
-    strokeWidth={brand?.logoStrokeWidth}
-    peakGap={brand?.logoPeakGap}
-    baseInset={brand?.logoBaseInset}
-    alt="Basecamp"
-  />
-  Home
-</h1>
+          <HomeIcon className="text-blue-600" size={26} />
+          Home
+        </h1>
         <p className="text-xs sm:text-sm text-slate-500 font-medium">
           Panoramica rapida dell'hub ({currentMonthLabel}).
         </p>
@@ -422,7 +406,7 @@ export default function Home({
                   </span>
                 </div>
                 <div className="flex justify-between items-baseline gap-2 p-2.5 rounded-xl bg-slate-50">
-                  <span className="text-slate-500 font-bold">Budget mensile usato</span>
+                  <span className="text-slate-500 font-bold">Budget usato ({budgetStatus.period?.labelWithStatus || budgetStatus.period?.label})</span>
                   <span
                     data-testid="home-soldi-budget"
                     className={`font-black ${

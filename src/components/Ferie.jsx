@@ -53,7 +53,7 @@ import FeriePiano2027 from "./FeriePiano2027";
 import FerieRevisione from "./FerieRevisione";
 import FerieImporta from "./FerieImporta";
 import FerieStato from "./FerieStato";
-import { createInitialBancaOreDoc } from "../utils/bancaOreUtils";
+import { createInitialBancaOreDoc, mergeBancaOreDocWithDefaults } from "../utils/bancaOreUtils";
 import { buildFerieConfigFromAppParams, buildBancaOreDocFromAppParams } from "../utils/appParamsUtils";
 import {
   FERIE_CATEGORIES_META,
@@ -73,9 +73,10 @@ const EMPTY_HOLIDAY_FORM = {
 };
 
 function getHolidayBadgeClass(tipo) {
-  if (tipo === "chiusura_aziendale") return "bg-amber-100 text-amber-800";
-  if (tipo === "semi_festivo") return "bg-blue-100 text-blue-800";
-  return "bg-emerald-100 text-emerald-800";
+  if (tipo === "chiusura_aziendale") return "bc-holiday-chiusura";
+  if (tipo === "semi_festivo") return "bc-holiday-semifestivo";
+  if (tipo === "festivo_locale") return "bc-holiday-locale";
+  return "bc-holiday-nazionale";
 }
 
 function getHolidayTypeLabel(tipo) {
@@ -84,7 +85,21 @@ function getHolidayTypeLabel(tipo) {
 
 export default function Ferie({ initialSubTab = null, appParams = null, brand = null }) {
   const [rawConfig, setConfig] = useState(null);
-  const config = useMemo(() => buildFerieConfigFromAppParams(rawConfig, appParams), [rawConfig, appParams]);
+  const [draftHolidaysByYear, setDraftHolidaysByYear] = useState({});
+  const config = useMemo(() => {
+    const base = buildFerieConfigFromAppParams(rawConfig, appParams);
+    if (!base) return base;
+    const draftYears = Object.keys(draftHolidaysByYear);
+    if (draftYears.length === 0) return base;
+    const nextAnni = { ...(base.anni || {}) };
+    draftYears.forEach((yr) => {
+      nextAnni[yr] = {
+        ...(nextAnni[yr] || createDefaultYearData(yr)),
+        festivita: draftHolidaysByYear[yr],
+      };
+    });
+    return { ...base, anni: nextAnni };
+  }, [rawConfig, appParams, draftHolidaysByYear]);
   const [records, setRecords] = useState([]);
   const [rawBancaOreDoc, setBancaOreDoc] = useState(createInitialBancaOreDoc());
   const bancaOreDoc = useMemo(() => buildBancaOreDocFromAppParams(rawBancaOreDoc, appParams), [rawBancaOreDoc, appParams]);
@@ -183,23 +198,7 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
     });
 
     const unsubBancaOre = onSnapshot(userConfigDoc(db, "ferie_banca_ore", user.uid), (snap) => {
-      const defaults = createInitialBancaOreDoc();
-      if (snap.exists()) {
-        const data = snap.data();
-        setBancaOreDoc({
-          ...defaults,
-          ...data,
-          ancora: {
-            ...defaults.ancora,
-            ...(data.ancora || {}),
-          },
-          accrediti: Array.isArray(data.accrediti)
-            ? data.accrediti
-            : defaults.accrediti,
-        });
-      } else {
-        setBancaOreDoc(defaults);
-      }
+      setBancaOreDoc(mergeBancaOreDocWithDefaults(snap.exists() ? snap.data() : null));
     });
 
     return () => {
@@ -361,17 +360,25 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
       oreScalate: Number.isFinite(scal) ? scal : null,
     };
 
-    setConfig((prev) => {
-      const yearObj = prev.anni?.[selectedYear] || createDefaultYearData(selectedYear);
-      const list = Array.isArray(yearObj.festivita) ? yearObj.festivita : [];
-      const nextList = editingHoliday
-        ? list.map((item) => (item.id === editingHoliday.id ? entry : item))
-        : [...list, entry];
+    const currentList = Array.isArray(currentYearData?.festivita)
+      ? currentYearData.festivita
+      : [];
+    const nextList = editingHoliday
+      ? currentList.map((item) => (item.id === editingHoliday.id ? entry : item))
+      : [...currentList, entry];
 
+    setDraftHolidaysByYear((prev) => ({
+      ...prev,
+      [selectedYear]: nextList,
+    }));
+
+    setConfig((prev) => {
+      const basePrev = prev || createInitialFerieConfig();
+      const yearObj = basePrev.anni?.[selectedYear] || createDefaultYearData(selectedYear);
       return {
-        ...prev,
+        ...basePrev,
         anni: {
-          ...prev.anni,
+          ...(basePrev.anni || {}),
           [selectedYear]: {
             ...yearObj,
             festivita: nextList,
@@ -387,13 +394,23 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
 
   const handleDeleteHoliday = (h) => {
     if (!window.confirm(`Eliminare "${h.nome}" (${h.data})?`)) return;
+    const currentList = Array.isArray(currentYearData?.festivita)
+      ? currentYearData.festivita
+      : [];
+    const nextList = currentList.filter((item) => item.id !== h.id);
+
+    setDraftHolidaysByYear((prev) => ({
+      ...prev,
+      [selectedYear]: nextList,
+    }));
+
     setConfig((prev) => {
-      const yearObj = prev.anni?.[selectedYear] || createDefaultYearData(selectedYear);
-      const nextList = (yearObj.festivita || []).filter((item) => item.id !== h.id);
+      const basePrev = prev || createInitialFerieConfig();
+      const yearObj = basePrev.anni?.[selectedYear] || createDefaultYearData(selectedYear);
       return {
-        ...prev,
+        ...basePrev,
         anni: {
-          ...prev.anni,
+          ...(basePrev.anni || {}),
           [selectedYear]: {
             ...yearObj,
             festivita: nextList,
@@ -401,24 +418,54 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
         },
       };
     });
+    toast.info('Giornata rimossa dalla bozza (clicca "Salva configurazione" per confermare su Firebase).');
   };
 
-  // --- SALVA SU FIRESTORE (collezione separata ferie_config/main) ---
+  // --- SALVA SU FIRESTORE (ferie_config + sync festivitaPerAnno in app_params, per utente e per anno) ---
   const handleSaveAll = async () => {
     if (!user || !config) return;
     setSaving(true);
     try {
       const now = Timestamp.now();
       const author = getAuthorName(user);
+
+      // Costruisce la mappa completa festivitaPerAnno preservando tutti gli anni esistenti
+      const nextFestivitaPerAnno = {
+        ...(appParams?.orario?.festivitaPerAnno || {}),
+      };
+      Object.entries(config.anni || {}).forEach(([yr, yObj]) => {
+        if (Array.isArray(yObj?.festivita)) {
+          nextFestivitaPerAnno[yr] = yObj.festivita;
+        }
+      });
+
       await setDoc(
         userConfigDoc(db, "ferie_config", user.uid),
         {
           ...config,
-          creato_da: user.uid, autore_nome: author,
+          creato_da: user.uid,
+          autore_nome: author,
           updatedAt: now,
         },
         { merge: true }
       );
+
+      // Sincronizza le festività per anno anche in app_params (senza toccare dotazioni, saldi o altri parametri)
+      await setDoc(
+        userConfigDoc(db, "settings", user.uid, "app_params"),
+        {
+          orario: {
+            ...(appParams?.orario || {}),
+            festivitaPerAnno: nextFestivitaPerAnno,
+          },
+          creato_da: user.uid,
+          autore_nome: author,
+          updatedAt: now,
+        },
+        { merge: true }
+      );
+
+      setDraftHolidaysByYear({});
       toast.success("Configurazione Ferie e Banca Ore salvata!");
     } catch (err) {
       console.error("Errore salvataggio Ferie:", err);

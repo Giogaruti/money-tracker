@@ -44,6 +44,7 @@ export default function TransactionList({ transactions, allTransactions }) {
                 const config = categoryConfig[t.category] || categoryConfig.casa;
                 const Icon = config.icon;
                 const tipo = getTransactionTipo(t);
+                const isExtra = isExtraBudget(t);
                 const inBudget = getContaNelBudget(t);
                 const amount =
                   tipo === 'uscita' ? getNetExpenseAmount(t, refundsMap) : Number(t.amount || 0);
@@ -57,8 +58,13 @@ export default function TransactionList({ transactions, allTransactions }) {
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <p className="font-semibold text-sm text-slate-900">{t.label}</p>
-                          {tipo === 'uscita' && !inBudget && (
-                            <Badge className="text-[8px] font-black uppercase bg-amber-100 text-amber-800 border-none px-1.5 py-0">
+                          {tipo === 'uscita' && isExtra && (
+                            <Badge data-testid={`tx-badge-extra-${t.id}`} className="text-xs font-black uppercase bg-indigo-100 text-indigo-800 border-none px-2 py-0.5">
+                              Extra budget
+                            </Badge>
+                          )}
+                          {tipo === 'uscita' && !isExtra && !inBudget && (
+                            <Badge className="text-xs font-black uppercase bg-amber-100 text-amber-800 border-none px-2 py-0.5">
                               Fuori budget
                             </Badge>
                           )}

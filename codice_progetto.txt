@@ -64,7 +64,8 @@ import {
   getMobilePrimaryNavItems,
   getAllSectionsList,
 } from './utils/sectionsConfig';
-import { BrandLogo, SectionIcon } from './components/BrandIcons';
+import { SectionIcon } from './components/BrandIcons';
+import Logo from './components/Logo';
 
 // Componenti shadcn
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -290,12 +291,16 @@ export default function App() {
           className="sticky top-0 z-40 px-4 md:px-10 py-3 bg-white border-b flex items-center justify-between"
         >
           <div className="flex items-center gap-2.5 text-xl font-black text-slate-900">
-            <BrandLogo
-              variant={brand.mainIcon}
-              size={30}
-              accentColor={brand.accentColor}
-              bgColor={brand.bgColor}
-            />
+            <Logo
+  variant={brand.logoVariant}
+  size={30} // usa 32 nella sidebar desktop, 28 nell'header mobile, 52 nel LoginScreen
+  color={brand.accentColor}
+  bgColor={brand.bgColor}
+  strokeWidth={brand.logoStrokeWidth}
+  peakGap={brand.logoPeakGap}
+  baseInset={brand.logoBaseInset}
+  alt="Basecamp"
+/>
             <span className="tracking-tight">{brand.appName}</span>
           </div>
           <div className="flex items-center gap-3">
@@ -321,12 +326,16 @@ export default function App() {
             data-testid="app-brand-header"
             className="flex p-6 pb-4 text-xl font-black text-slate-900 items-center gap-2.5 shrink-0"
           >
-            <BrandLogo
-              variant={brand.mainIcon}
-              size={32}
-              accentColor={brand.accentColor}
-              bgColor={brand.bgColor}
-            />
+            <Logo
+  variant={brand.logoVariant}
+  size={32} // usa 32 nella sidebar desktop, 28 nell'header mobile, 52 nel LoginScreen
+  color={brand.accentColor}
+  bgColor={brand.bgColor}
+  strokeWidth={brand.logoStrokeWidth}
+  peakGap={brand.logoPeakGap}
+  baseInset={brand.logoBaseInset}
+  alt="Basecamp"
+/>
             <span className="tracking-tight truncate">{brand.appName}</span>
           </div>
 
@@ -380,12 +389,16 @@ export default function App() {
             onClick={() => setActiveTab('home')}
             className="flex items-center gap-2.5 text-lg font-black tracking-tight min-h-[44px]"
           >
-            <BrandLogo
-              variant={brand.mainIcon}
-              size={28}
-              accentColor={brand.accentColor}
-              bgColor={brand.bgColor}
-            />
+           <Logo
+  variant={brand.logoVariant}
+  size={28} // usa 32 nella sidebar desktop, 28 nell'header mobile, 52 nel LoginScreen
+  color={brand.accentColor}
+  bgColor={brand.bgColor}
+  strokeWidth={brand.logoStrokeWidth}
+  peakGap={brand.logoPeakGap}
+  baseInset={brand.logoBaseInset}
+  alt="Basecamp"
+/>
             <span>{brand.appName}</span>
           </button>
           <span className="text-xs font-bold text-slate-500">{currentAuthor}</span>
@@ -771,12 +784,16 @@ function LoginScreen({ brand }) {
         className="bg-white p-8 sm:p-10 rounded-[2.5rem] shadow-2xl w-full max-w-md border border-slate-200"
       >
         <div className="flex flex-col items-center gap-3 mb-7">
-          <BrandLogo
-            variant={brand?.mainIcon || 'mountain'}
-            size={52}
-            accentColor={brand?.accentColor}
-            bgColor={brand?.bgColor}
-          />
+          <Logo
+  variant={brand.logoVariant}
+  size={52} // usa 32 nella sidebar desktop, 28 nell'header mobile, 52 nel LoginScreen
+  color={brand.accentColor}
+  bgColor={brand.bgColor}
+  strokeWidth={brand.logoStrokeWidth}
+  peakGap={brand.logoPeakGap}
+  baseInset={brand.logoBaseInset}
+  alt="Basecamp"
+/>
           <h1
             id="login-app-name"
             data-testid="login-app-name"
@@ -1569,6 +1586,7 @@ import { Label } from "@/components/ui/label";
 import { getAuth } from 'firebase/auth';
 import { getAuthorName, resolveAuthorDisplay } from '../utils/authUser';
 import {
+  isExtraBudget,
   getAccountsList,
   getTransactionTipo,
   getContaNelBudget,
@@ -1630,6 +1648,7 @@ export default function AddTransaction({
   const [tipo, setTipo] = useState('uscita');
   const [conto, setConto] = useState(accounts[0] || 'BBVA');
   const [contaNelBudget, setContaNelBudget] = useState(!vacationId);
+  const [extraBudget, setExtraBudget] = useState(false);
   const [busta, setBusta] = useState(vacationName || '');
   const [rimborsaMovimento, setRimborsaMovimento] = useState('');
   const [refundSearch, setRefundSearch] = useState('');
@@ -1658,7 +1677,9 @@ export default function AddTransaction({
       const normalizedTipo = getTransactionTipo(editData);
       setTipo(normalizedTipo);
       setConto(editData.conto || accounts[0] || 'BBVA');
-      setContaNelBudget(getContaNelBudget(editData));
+      const isExtra = isExtraBudget(editData);
+      setExtraBudget(isExtra);
+      setContaNelBudget(isExtra ? false : getContaNelBudget(editData));
       setBusta(editData.busta || '');
       setRimborsaMovimento(editData.rimborsa_movimento || '');
       setNota(editData.nota || '');
@@ -1673,6 +1694,7 @@ export default function AddTransaction({
         }
       }
     } else {
+      setExtraBudget(false);
       setContaNelBudget(!vacationId);
       if (vacationName) setBusta(vacationName);
     }
@@ -1686,7 +1708,7 @@ export default function AddTransaction({
     setTipo(newTipo);
     if (newTipo === 'uscita') {
       setCat('cibo');
-      setContaNelBudget(!vacationId && !(editData?.vacationId));
+      setContaNelBudget(!extraBudget && !vacationId && !(editData?.vacationId));
       setRimborsaMovimento('');
     } else if (newTipo === 'entrata') {
       setCat('stipendio');
@@ -1736,6 +1758,7 @@ export default function AddTransaction({
         setAmount('');
         setLabel('');
         setNota('');
+        setExtraBudget(false);
         setRimborsaMovimento('');
         if (!vacationName) setBusta('');
       }
@@ -1761,7 +1784,8 @@ export default function AddTransaction({
     selectedDate.setHours(oraCorrente.getHours(), oraCorrente.getMinutes());
     const now = Timestamp.now();
 
-    const finalContaNelBudget = tipo === 'uscita' ? Boolean(contaNelBudget) : false;
+    const finalExtraBudget = tipo === 'uscita' ? Boolean(extraBudget) : false;
+    const finalContaNelBudget = tipo === 'uscita' && !finalExtraBudget ? Boolean(contaNelBudget) : false;
     const effectiveVacationId = vacationId || editData?.vacationId || null;
 
     const transactionData = {
@@ -1772,6 +1796,7 @@ export default function AddTransaction({
       type: tipoToLegacyType(tipo),
       tipo,
       conto: conto || 'Altro',
+      extra_budget: finalExtraBudget,
       conta_nel_budget: finalContaNelBudget,
       busta: finalContaNelBudget ? '' : (busta || '').trim(),
       rimborsa_movimento: tipo === 'rimborso' && rimborsaMovimento ? rimborsaMovimento : null,
@@ -1882,6 +1907,40 @@ export default function AddTransaction({
                   No
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* 2B. FLAG OPZIONALE "EXTRA BUDGET" (spesa non ricorrente e decisa prima) */}
+          {tipo === 'uscita' && (
+            <div className="p-3.5 rounded-2xl border border-indigo-200/80 bg-indigo-50/40 flex items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <label
+                  htmlFor="add-tx-extra-budget"
+                  className="text-xs font-black text-slate-900 uppercase tracking-tight cursor-pointer block"
+                >
+                  Extra budget
+                </label>
+                <p className="text-xs text-slate-500 font-medium leading-tight">
+                  Spesa non ricorrente e decisa prima (viaggi, regali, acquisti grossi): fuori dal budget mensile ma inclusa nel totale speso del mese.
+                </p>
+              </div>
+              <input
+                id="add-tx-extra-budget"
+                data-testid="add-tx-extra-budget"
+                name="extraBudget"
+                type="checkbox"
+                checked={extraBudget}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setExtraBudget(checked);
+                  if (checked) {
+                    setContaNelBudget(false);
+                  } else if (!vacationId && !(editData?.vacationId)) {
+                    setContaNelBudget(true);
+                  }
+                }}
+                className="h-5 w-5 accent-indigo-600 rounded cursor-pointer shrink-0"
+              />
             </div>
           )}
 
@@ -2134,14 +2193,14 @@ import { formatCurrency,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
-  countsInBudget,
+  computeMonthlyBudgetStatus,
   getLinkedRefundsMap,
   getNetExpenseAmount,
 } from "../utils/financeUtils";
 
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899", "#06b6d4"];
 
-export default function AdvancedAnalytics({ transactions, settings }) {
+export default function AdvancedAnalytics({ transactions, settings, appParams = null }) {
   const [selectedMonth, setSelectedMonth] = useState(`${new Date().getMonth()}-${new Date().getFullYear()}`);
   const budgetLimit = getMonthlyBudget(settings);
   const showExtraWidgets = Boolean(settings?.showExtraWidgets);
@@ -2178,9 +2237,6 @@ export default function AdvancedAnalytics({ transactions, settings }) {
 
   const currentMonthExpenses = currentMonthTransactions.filter(
     (t) => getTransactionTipo(t) === "uscita"
-  );
-  const currentMonthBudgetExpenses = currentMonthTransactions.filter((t) =>
-    countsInBudget(t)
   );
 
   // 1. CASHFLOW 6 MESI
@@ -2283,23 +2339,23 @@ export default function AdvancedAnalytics({ transactions, settings }) {
     return days;
   }, [currentMonthExpenses, refundsMap]);
 
-  // 6. TERMOMETRO BUDGET (Budget Unico, al netto dei rimborsi e solo conta_nel_budget)
+  // 6. TERMOMETRO BUDGET (fonte unica `computeMonthlyBudgetStatus`, al netto di tutti i rimborsi)
   const radialData = useMemo(() => {
-    const totalSpent = currentMonthBudgetExpenses.reduce(
-      (acc, t) => acc + getNetExpenseAmount(t, refundsMap),
-      0
-    );
-    const percentage = Math.min((totalSpent / budgetLimit) * 100, 100);
+    const [mIdx, yr] = selectedMonth.split("-").map(Number);
+    const status = computeMonthlyBudgetStatus(transactions, settings, appParams, yr, mIdx, { useSalaryPeriod: false });
+    const totalSpent = status.spent;
+    const effectiveBudget = status.budget ?? budgetLimit ?? 0;
+    const percentage = effectiveBudget > 0 ? Math.min((totalSpent / effectiveBudget) * 100, 100) : 0;
 
     let fill = "#10b981";
     if (percentage > 50) fill = "#f59e0b";
     if (percentage > 80) fill = "#ef4444";
 
     return [
-      { name: "Budget", value: budgetLimit, fill: "#f1f5f9" },
+      { name: "Budget", value: effectiveBudget, fill: "#f1f5f9" },
       { name: "Speso", value: Number(totalSpent.toFixed(2)), fill: fill },
     ];
-  }, [currentMonthBudgetExpenses, budgetLimit, refundsMap]);
+  }, [transactions, settings, appParams, selectedMonth, budgetLimit]);
 
   // 7. COSTELLAZIONE ACQUISTI (EXTRA)
   const scatterData = useMemo(() => {
@@ -2856,10 +2912,11 @@ import {
 import { getAuthorName } from "../utils/authUser";
 import { formatCurrency,
   getMonthlyBudget,
+  computeMonthlyBudgetStatus,
+  getBudgetMonthForDate,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
-  countsInBudget,
   getLinkedRefundsMap,
   getNetExpenseAmount,
 } from "../utils/financeUtils";
@@ -2957,10 +3014,14 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
   const user = auth.currentUser;
 
   const oggi = new Date();
-  const currentYear = oggi.getFullYear();
-  const currentMonthIdx = oggi.getMonth();
-  const currentMonthKey = `${currentYear}-${String(currentMonthIdx + 1).padStart(2, "0")}`;
-  const currentMonthLabel = oggi.toLocaleDateString("it-IT", {
+  const activeBudgetPeriod = useMemo(
+    () => getBudgetMonthForDate(oggi, transactions, appParams),
+    [transactions, appParams]
+  );
+  const currentYear = activeBudgetPeriod.year;
+  const currentMonthIdx = activeBudgetPeriod.monthIdx;
+  const currentMonthKey = activeBudgetPeriod.monthKey;
+  const currentMonthLabel = new Date(currentYear, currentMonthIdx, 1).toLocaleDateString("it-IT", {
     month: "long",
     year: "numeric",
   });
@@ -3006,29 +3067,20 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
     [transactions]
   );
 
-  // Righe da agosto 2026 a dicembre 2027: ogni mese usa il budget effettivo con la sua decorrenza!
+  // Righe da agosto 2026 a dicembre 2027: fonte unica di verità `computeMonthlyBudgetStatus`
   const monthRows = useMemo(() => {
     const overrides = budgetDoc?.overrides || {};
 
     return BUDGET_MONTHS.map((m) => {
-      const monthBudgetVal = getMonthlyBudget(settings, appParams, m.key);
-      const monthBudgetTxs = transactions.filter((t) => {
-        if (isInternalTransfer(t)) return false;
-        if (t.vacationId) return false;
-        if (!countsInBudget(t)) return false;
-        const d = getTransactionDate(t);
-        return d.getFullYear() === m.year && d.getMonth() === m.monthIdx;
-      });
-
-      const autoSpent =
-        Math.round(
-          (monthBudgetTxs.reduce(
-            (sum, t) => sum + getNetExpenseAmount(t, refundsMap),
-            0
-          ) +
-            Number.EPSILON) *
-            100
-        ) / 100;
+      const status = computeMonthlyBudgetStatus(
+        transactions,
+        settings,
+        appParams,
+        m.year,
+        m.monthIdx
+      );
+      const monthBudgetVal = status.budget;
+      const autoSpent = status.spent;
 
       const ov = overrides[m.key] || {};
       const hasManual =
@@ -3044,44 +3096,43 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
       return {
         ...m,
         budget: monthBudgetVal,
+        period: status.period,
         autoSpent,
+        grossBudgetSpent: status.grossBudgetSpent,
+        totalBudgetRefunds: status.totalBudgetRefunds,
         manualSpent: hasManual ? Number(ov.manualSpent) : "",
         hasManual,
         spent,
         avanzo,
         nota: ov.nota || "",
-        transactions: monthBudgetTxs,
+        transactions: status.transactions,
+        unlinkedRefundTransactions: status.unlinkedRefundTransactions,
         isCurrent: m.key === currentMonthKey,
       };
     });
-  }, [transactions, refundsMap, budgetDoc, settings, appParams, currentMonthKey]);
+  }, [transactions, budgetDoc, settings, appParams, currentMonthKey]);
 
-  // Blocco PROSPETTIVA per il mese in corso (soglia semaforo letta da appParams)
+  // Blocco PROSPETTIVA per il mese in corso (fonte unica `computeMonthlyBudgetStatus`)
   const prospettiva = useMemo(() => {
-    const currentMonthBudgetTxs = transactions.filter((t) => {
-      if (isInternalTransfer(t)) return false;
-      if (t.vacationId) return false;
-      if (!countsInBudget(t)) return false;
-      const d = getTransactionDate(t);
-      return d.getFullYear() === currentYear && d.getMonth() === currentMonthIdx;
-    });
+    const currentStatus = computeMonthlyBudgetStatus(
+      transactions,
+      settings,
+      appParams,
+      currentYear,
+      currentMonthIdx
+    );
 
     const currentMonthAllExpenses = transactions.filter((t) => {
       if (isInternalTransfer(t)) return false;
       if (getTransactionTipo(t) !== "uscita") return false;
-      const d = getTransactionDate(t);
-      return d.getFullYear() === currentYear && d.getMonth() === currentMonthIdx;
+      const ms = getTransactionDate(t).getTime();
+      return (
+        ms >= currentStatus.period.startDate.getTime() &&
+        ms <= currentStatus.period.endDate.getTime()
+      );
     });
 
-    const speseRegistrate =
-      Math.round(
-        (currentMonthBudgetTxs.reduce(
-          (sum, t) => sum + getNetExpenseAmount(t, refundsMap),
-          0
-        ) +
-          Number.EPSILON) *
-          100
-      ) / 100;
+    const speseRegistrate = currentStatus.spent;
 
     const pendingRenewals = subscriptions.filter((sub) => {
       if (!isSubscriptionActiveInMonth(sub, currentYear, currentMonthIdx)) {
@@ -3146,6 +3197,7 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
     }
 
     return {
+      period: currentStatus.period,
       speseRegistrate,
       budgetResiduo,
       rinnoviDaRiservare,
@@ -3213,6 +3265,36 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
         },
       },
     }));
+  };
+
+  const handleSavePaydayDate = async (monthKey, isoDate) => {
+    if (!user) return;
+    const nextDates = { ...(appParams?.stipendio?.dateAccredito || {}) };
+    if (isoDate) nextDates[monthKey] = isoDate;
+    else delete nextDates[monthKey];
+    try {
+      await setDoc(
+        userConfigDoc(db, "settings", user.uid, "app_params"),
+        {
+          stipendio: {
+            ...(appParams?.stipendio || {}),
+            dateAccredito: nextDates,
+          },
+          creato_da: user.uid,
+          autore_nome: getAuthorName(user),
+          updatedAt: Timestamp.now(),
+        },
+        { merge: true }
+      );
+      toast.success(
+        isoDate
+          ? `Data accredito stipendio per ${monthKey} impostata al ${isoDate}`
+          : `Data accredito stipendio per ${monthKey} ripristinata ad automatica`
+      );
+    } catch (err) {
+      console.error("Errore salvataggio data accredito:", err);
+      toast.error("Errore nel salvataggio della data accredito.");
+    }
   };
 
   const clearManualSpent = (monthKey) => {
@@ -3353,7 +3435,7 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
             <div>
               <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                Prospettiva — {currentMonthLabel} (Budget: {formatEuro(monthlyBudget)})
+                Prospettiva — {currentMonthLabel} • {prospettiva.period?.label} (Budget: {formatEuro(monthlyBudget)})
               </p>
               <div className="flex items-center gap-2.5 mt-1.5">
                 {prospettiva.giudizio.tone === "green" && (
@@ -3457,7 +3539,7 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
               <TableRow className="border-slate-100">
                 <TableHead className="pl-6 text-[10px] font-black uppercase text-slate-400 min-w-[155px]">Mese</TableHead>
                 <TableHead className="text-right text-[10px] font-black uppercase text-slate-400">Budget</TableHead>
-                <TableHead className="text-right text-[10px] font-black uppercase text-slate-400 min-w-[140px]">Speso</TableHead>
+                <TableHead className="text-right text-[10px] font-black uppercase text-slate-400 min-w-[140px]">Speso (netto)</TableHead>
                 <TableHead className="text-right text-[10px] font-black uppercase text-slate-400 min-w-[115px]">Avanzo</TableHead>
                 <TableHead className="pr-6 text-[10px] font-black uppercase text-slate-400 min-w-[220px]">Nota</TableHead>
               </TableRow>
@@ -3471,6 +3553,9 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
                       {row.isCurrent && <Badge className="bg-blue-600 text-white text-[8px] font-black uppercase border-none">In corso</Badge>}
                       {row.transactions.length > 0 && <span className="text-[10px] font-bold text-slate-400">({row.transactions.length})</span>}
                     </button>
+                    {row.period?.label && (
+                      <p className="text-[10px] font-semibold text-slate-400 mt-0.5">{row.period.label}</p>
+                    )}
                   </TableCell>
                   <TableCell className="text-right text-xs font-bold text-slate-600">{formatEuro(row.budget)}</TableCell>
                   <TableCell className="text-right">
@@ -3522,16 +3607,53 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
       <Dialog open={!!selectedMonthRow} onOpenChange={(open) => !open && setSelectedMonthRow(null)}>
         <DialogContent className="sm:max-w-[540px] max-h-[85vh] overflow-y-auto rounded-[2rem] border-none shadow-2xl bg-white">
           <DialogHeader>
-            <DialogTitle className="text-lg font-black">Movimenti nel budget — {selectedMonthRow?.label}</DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">Uscite con conta_nel_budget = Sì, al netto dei rimborsi collegati.</DialogDescription>
+            <DialogTitle className="text-lg font-black">
+              Movimenti nel budget — {selectedMonthRow?.label}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              {selectedMonthRow?.period?.label} • Uscite con conta_nel_budget = Sì, al netto di tutti i rimborsi (collegati e generici del periodo).
+            </DialogDescription>
           </DialogHeader>
           {selectedMonthRow && (
             <div className="space-y-3 py-2">
-              <div className="p-3.5 bg-slate-50 rounded-2xl flex justify-between items-center text-xs font-black">
-                <span>Totale speso: {formatEuro(selectedMonthRow.spent)}</span>
-                <span className={selectedMonthRow.avanzo !== null && selectedMonthRow.avanzo >= 0 ? "text-emerald-600" : "text-rose-600"}>
-                  Avanzo: {formatEuro(selectedMonthRow.avanzo)}
-                </span>
+              <div className="p-3.5 bg-slate-50 rounded-2xl space-y-1 text-xs font-black">
+                <div className="flex justify-between items-center">
+                  <span>Totale speso netto: {formatEuro(selectedMonthRow.spent)}</span>
+                  <span className={selectedMonthRow.avanzo !== null && selectedMonthRow.avanzo >= 0 ? "text-emerald-600" : "text-rose-600"}>
+                    Avanzo: {formatEuro(selectedMonthRow.avanzo)}
+                  </span>
+                </div>
+                {!selectedMonthRow.hasManual && selectedMonthRow.totalBudgetRefunds > 0 && (
+                  <p className="text-[10px] font-semibold text-blue-600">
+                    Lordo {formatEuro(selectedMonthRow.grossBudgetSpent)} − Rimborsi {formatEuro(selectedMonthRow.totalBudgetRefunds)}
+                  </p>
+                )}
+              </div>
+              <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div>
+                  <p className="font-black text-slate-800">Data accredito stipendio ({selectedMonthRow.label})</p>
+                  <p className="text-[10px] text-slate-500">
+                    Chiude il periodo il giorno prima ({selectedMonthRow.period?.endIso}) • Fonte: {selectedMonthRow.period?.endSource}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    type="date"
+                    value={appParams?.stipendio?.dateAccredito?.[selectedMonthRow.key] || selectedMonthRow.period?.nextPaydayIso || ""}
+                    onChange={(e) => handleSavePaydayDate(selectedMonthRow.key, e.target.value)}
+                    className="h-8 w-36 text-xs font-bold bg-white border-slate-200 rounded-lg"
+                  />
+                  {appParams?.stipendio?.dateAccredito?.[selectedMonthRow.key] && (
+                    <button
+                      type="button"
+                      onClick={() => handleSavePaydayDate(selectedMonthRow.key, "")}
+                      title="Ripristina rilevazione automatica"
+                      className="p-1.5 text-slate-400 hover:text-slate-900"
+                    >
+                      <RotateCcw size={13} />
+                    </button>
+                  )}
+                </div>
               </div>
               {selectedMonthRow.transactions.length === 0 ? (
                 <p className="text-center text-slate-400 py-6 text-xs font-bold">Nessun movimento nel budget registrato in questo mese.</p>
@@ -3553,6 +3675,17 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
                       </div>
                     );
                   })}
+                  {(selectedMonthRow.unlinkedRefundTransactions || []).map((r) => (
+                    <div key={r.id} className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 flex justify-between items-center gap-3">
+                      <div>
+                        <p className="text-xs font-bold text-slate-900">{r.label}</p>
+                        <p className="text-[10px] font-semibold text-blue-600">
+                          {getTransactionDate(r).toLocaleDateString("it-IT")} • {r.conto || "Altro"} • Rimborso generico
+                        </p>
+                      </div>
+                      <p className="text-xs font-black text-emerald-600">+ {formatEuro(r.amount)}</p>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -4348,13 +4481,11 @@ import {
   Landmark,
 } from "lucide-react";
 import { getAuthorName, resolveAuthorDisplay } from "../utils/authUser";
-import { formatCurrency,
-  getMonthlyBudget,
+import {
+  formatCurrency,
+  computeMonthlyBudgetStatus,
+  getBudgetMonthForDate,
   getTransactionDate,
-  isInternalTransfer,
-  countsInBudget,
-  getLinkedRefundsMap,
-  getNetExpenseAmount,
 } from "../utils/financeUtils";
 import LastUpdatedBar from "./LastUpdatedBar";
 
@@ -4413,7 +4544,7 @@ function getCreatedMillis(t) {
   return getTransactionDate(t).getTime();
 }
 
-export default function CheckIn({ transactions = [], settings = null }) {
+export default function CheckIn({ transactions = [], settings = null, appParams = null }) {
   const [savedCheckins, setSavedCheckins] = useState({});
   const [accounts, setAccounts] = useState([]);
   const [expandedDate, setExpandedDate] = useState(null);
@@ -4438,9 +4569,7 @@ export default function CheckIn({ transactions = [], settings = null }) {
   const formRef = useRef(null);
   const auth = getAuth();
   const user = auth.currentUser;
-  const monthlyBudget = getMonthlyBudget(settings);
   const currentFridayIso = useMemo(() => getCurrentWeekFridayIso(), []);
-  const refundsMap = useMemo(() => getLinkedRefundsMap(transactions), [transactions]);
 
   // Carica check-in e conti da Firestore
   useEffect(() => {
@@ -4507,35 +4636,41 @@ export default function CheckIn({ transactions = [], settings = null }) {
     };
   };
 
-  // Calcola speso del mese contro il budget (sola lettura) per la data del check-in
+  // Calcola speso del mese contro il budget (senza extra) e totale extra budget del mese
+  // usando la stessa fonte unica di verità (`appParams` con decorrenza) della pagina Budget e del Piano.
   const computeMonthlyBudgetSummary = (isoDate) => {
-    if (!isoDate) return { spent: 0, budget: monthlyBudget, remaining: monthlyBudget, text: "" };
+    if (!isoDate) {
+      return {
+        spent: 0,
+        extraBudgetSpent: 0,
+        budget: null,
+        remaining: null,
+        text: "",
+        extraText: formatEuro(0),
+      };
+    }
     const d = parseIsoDate(isoDate);
-    const year = d.getFullYear();
-    const monthIdx = d.getMonth();
-
-    const spent =
-      Math.round(
-        (transactions
-          .filter((t) => {
-            if (isInternalTransfer(t)) return false;
-            if (t.vacationId) return false;
-            if (!countsInBudget(t)) return false;
-            const td = getTransactionDate(t);
-            return td.getFullYear() === year && td.getMonth() === monthIdx;
-          })
-          .reduce((sum, t) => sum + getNetExpenseAmount(t, refundsMap), 0) +
-          Number.EPSILON) *
-          100
-      ) / 100;
-
-    const remaining = Math.round((monthlyBudget - spent + Number.EPSILON) * 100) / 100;
-    const monthName = d.toLocaleDateString("it-IT", { month: "long", year: "numeric" });
+    const activePeriod = getBudgetMonthForDate(d, transactions, appParams);
+    const status = computeMonthlyBudgetStatus(
+      transactions,
+      settings,
+      appParams,
+      activePeriod.year,
+      activePeriod.monthIdx
+    );
+    const spent = status.spent;
+    const extraBudgetSpent = status.extraBudgetSpent;
+    const budget = status.budget;
+    const remaining = status.remaining;
+    const periodLabel = status.period?.label || "";
     return {
       spent,
-      budget: monthlyBudget,
+      extraBudgetSpent,
+      budget,
       remaining,
-      text: `${formatEuro(spent)} / ${formatEuro(monthlyBudget)} (${monthName} • residuo ${formatEuro(remaining)})`,
+      periodLabel,
+      text: `${formatEuro(spent)} / ${formatEuro(budget)} (${periodLabel} • residuo ${formatEuro(remaining)})`,
+      extraText: `${formatEuro(extraBudgetSpent)} (${periodLabel})`,
     };
   };
 
@@ -4546,7 +4681,7 @@ export default function CheckIn({ transactions = [], settings = null }) {
 
   const formBudgetSummary = useMemo(
     () => computeMonthlyBudgetSummary(form.data),
-    [form.data, transactions, monthlyBudget, refundsMap]
+    [form.data, transactions, settings, appParams]
   );
 
   // Apri form per una specifica data (es. "Nuovo check-in" del venerdì in corso o modifica di una riga)
@@ -4894,9 +5029,9 @@ export default function CheckIn({ transactions = [], settings = null }) {
                   <div className="space-y-1.5">
                     <Label
                       htmlFor="checkin-speso-mese"
-                      className="text-[10px] font-black uppercase text-slate-500"
+                      className="text-xs font-black uppercase text-slate-500"
                     >
-                      Speso del mese contro il budget (sola lettura)
+                      Speso del mese contro budget (netto rimborsi, senza extra)
                     </Label>
                     <Input
                       id="checkin-speso-mese"
@@ -4904,6 +5039,22 @@ export default function CheckIn({ transactions = [], settings = null }) {
                       type="text"
                       readOnly
                       value={formBudgetSummary.text}
+                      className="bg-slate-100 border-slate-200 rounded-xl h-11 font-black text-xs text-slate-700"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="checkin-extra-budget-mese"
+                      className="text-xs font-black uppercase text-slate-500"
+                    >
+                      Totale extra budget del mese
+                    </Label>
+                    <Input
+                      id="checkin-extra-budget-mese"
+                      name="extraBudgetMese"
+                      type="text"
+                      readOnly
+                      value={formBudgetSummary.extraText}
                       className="bg-slate-100 border-slate-200 rounded-xl h-11 font-black text-xs text-slate-700"
                     />
                   </div>
@@ -4941,7 +5092,7 @@ export default function CheckIn({ transactions = [], settings = null }) {
                         htmlFor="checkin-movimenti-totale"
                         className="text-[10px] font-bold text-slate-500"
                       >
-                        Totale movimenti (€)
+                        Totale movimenti caricati (lordo, €)
                       </Label>
                       <Input
                         id="checkin-movimenti-totale"
@@ -5234,12 +5385,20 @@ export default function CheckIn({ transactions = [], settings = null }) {
                             {e.movimentiNumero ?? 0} movimenti • {formatEuro(e.movimentiTotale ?? 0)}
                           </p>
                         </div>
-                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 sm:col-span-2">
-                          <p className="text-[9px] font-black uppercase text-slate-400">
-                            Speso del mese contro budget
+                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                          <p className="text-xs font-black uppercase text-slate-400">
+                            Speso del mese contro budget (netto rimborsi, senza extra)
                           </p>
                           <p className="text-xs font-black text-slate-900 mt-0.5">
                             {e.spesoMeseTesto || liveBudget.text}
+                          </p>
+                        </div>
+                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                          <p className="text-xs font-black uppercase text-slate-400">
+                            Totale extra budget del mese
+                          </p>
+                          <p className="text-xs font-black text-slate-900 mt-0.5">
+                            {liveBudget.extraText}
                           </p>
                         </div>
                       </div>
@@ -5404,9 +5563,6 @@ export default function Dashboard({ transactions, settings, appParams = null, br
   });
 
   const ultimoGiornoMese = new Date(selectedYear, selectedMonthIdx + 1, 0).getDate();
-  const giorniRimanenti = isCurrentCalendarMonth
-    ? Math.max(1, ultimoGiornoMese - oggi.getDate() + 1)
-    : ultimoGiornoMese;
 
   const refundsMap = useMemo(() => getLinkedRefundsMap(transactions), [transactions]);
 
@@ -5449,6 +5605,8 @@ export default function Dashboard({ transactions, settings, appParams = null, br
 
   const monthlyBudget = budgetStatus.budget;
   const budgetExpensesMonth = budgetStatus.spent;
+  const totalMonthSpentWithExtra = budgetStatus.totalMonthExpenses;
+  const monthExtraBudgetSpent = budgetStatus.extraBudgetSpent;
   const budgetRimanente = budgetStatus.remaining;
   const realPercent = budgetStatus.percent;
   const isOverBudget = budgetStatus.isOverBudget;
@@ -5484,32 +5642,25 @@ export default function Dashboard({ transactions, settings, appParams = null, br
     const monthExps = monthRealTransactions.filter(
       (t) => getTransactionTipo(t) === "uscita"
     );
-    const monthIncs = monthRealTransactions.filter((t) => {
-      const tipo = getTransactionTipo(t);
-      if (tipo === "entrata") return true;
-      if (tipo === "rimborso" && !t.rimborsa_movimento) return true;
-      return false;
-    });
-
-    const sumMonthExps = monthExps.reduce(
-      (acc, curr) => acc + getNetExpenseAmount(curr, refundsMap),
-      0
-    );
-    const sumMonthIncs = monthIncs.reduce(
-      (acc, curr) => acc + Number(curr.amount || 0),
-      0
-    );
 
     return {
-      monthExpensesTotal: sumMonthExps,
-      monthIncomesTotal: sumMonthIncs,
-      monthNetBalance: sumMonthIncs - sumMonthExps,
+      monthExpensesTotal: budgetStatus.totalMonthExpenses,
+      monthIncomesTotal: budgetStatus.monthIncomes,
+      monthNetBalance: budgetStatus.monthNetBalance,
       expensesDataMonth: monthExps,
     };
-  }, [monthRealTransactions, refundsMap]);
+  }, [monthRealTransactions, budgetStatus]);
 
-  // Calcolo Ritmo Giornaliero: se budget finito (<= 0), mostra "Budget esaurito"
+  // Calcolo Ritmo Giornaliero sul periodo stipendio-stipendio
   const dailyPaceInfo = useMemo(() => {
+    const period = budgetStatus.period;
+    const nowMs = oggi.getTime();
+    const isWithinPeriod =
+      period && nowMs >= period.startDate.getTime() && nowMs <= period.endDate.getTime();
+    const giorniRimanenti = isWithinPeriod
+      ? Math.max(1, Math.ceil((period.endDate.getTime() - nowMs) / (1000 * 60 * 60 * 24)))
+      : period?.totalDays || ultimoGiornoMese;
+
     if (monthlyBudget === null || budgetRimanente === null) {
       return {
         exhausted: false,
@@ -5532,11 +5683,11 @@ export default function Dashboard({ transactions, settings, appParams = null, br
     return {
       exhausted: false,
       mainText: formatCurrency(perDay),
-      subText: isCurrentCalendarMonth
-        ? `Sostenibile per ${giorniRimanenti} gg`
-        : `Media residua su ${ultimoGiornoMese} gg`,
+      subText: isWithinPeriod
+        ? `Sostenibile per ${giorniRimanenti} gg (${period.label})`
+        : `Media residua su ${giorniRimanenti} gg (${period?.label || ""})`,
     };
-  }, [monthlyBudget, budgetRimanente, giorniRimanenti, isCurrentCalendarMonth, ultimoGiornoMese]);
+  }, [monthlyBudget, budgetRimanente, budgetStatus.period, ultimoGiornoMese]);
 
   // WIDGET EXTRA: VOTO GIORNATA
   const valutazioneOggi = useMemo(() => {
@@ -5729,11 +5880,16 @@ export default function Dashboard({ transactions, settings, appParams = null, br
             <div className="flex flex-wrap gap-6 border-t md:border-t-0 md:border-l border-slate-800 pt-4 md:pt-0 md:pl-6">
               <div>
                 <p className="text-slate-500 text-xs font-black uppercase mb-1">
-                  Uscite {selectedMonthShort}
+                  Uscite nette {selectedMonthShort}
                 </p>
-                <p className="text-red-400 font-black text-lg">
-                  {formatCurrency(-Math.abs(monthExpensesTotal))}
+                <p data-testid="soldi-totale-speso-mese" className="text-red-400 font-black text-lg">
+                  {formatCurrency(-Math.abs(totalMonthSpentWithExtra))}
                 </p>
+                {monthExtraBudgetSpent > 0 && (
+                  <p className="text-xs text-indigo-300 font-bold mt-0.5">
+                    di cui Extra budget: {formatCurrency(monthExtraBudgetSpent)}
+                  </p>
+                )}
               </div>
               <div>
                 <p className="text-slate-500 text-xs font-black uppercase mb-1">
@@ -5751,14 +5907,14 @@ export default function Dashboard({ transactions, settings, appParams = null, br
             <div className="flex flex-wrap justify-between items-end gap-2 mb-3">
               <div>
                 <p className="text-slate-400 text-xs font-black uppercase tracking-wider mb-1">
-                  Disciplina Mensile
+                  Disciplina Mensile • {budgetStatus.period?.label}
                 </p>
                 <p
                   data-testid="soldi-budget-riepilogo"
                   className="text-xs sm:text-sm font-bold"
                 >
                   {formatCurrency(budgetExpensesMonth)}{" "}
-                  <span className="text-slate-500">spesi su budget di</span>{" "}
+                  <span className="text-slate-500">spesi netti su budget di</span>{" "}
                   {formatCurrency(monthlyBudget)}
                   {isOverBudget && budgetRimanente !== null && (
                     <span className="ml-2 text-rose-400 font-black">
@@ -6045,7 +6201,7 @@ import FeriePiano2027 from "./FeriePiano2027";
 import FerieRevisione from "./FerieRevisione";
 import FerieImporta from "./FerieImporta";
 import FerieStato from "./FerieStato";
-import { createInitialBancaOreDoc } from "../utils/bancaOreUtils";
+import { createInitialBancaOreDoc, mergeBancaOreDocWithDefaults } from "../utils/bancaOreUtils";
 import { buildFerieConfigFromAppParams, buildBancaOreDocFromAppParams } from "../utils/appParamsUtils";
 import {
   FERIE_CATEGORIES_META,
@@ -6065,9 +6221,10 @@ const EMPTY_HOLIDAY_FORM = {
 };
 
 function getHolidayBadgeClass(tipo) {
-  if (tipo === "chiusura_aziendale") return "bg-amber-100 text-amber-800";
-  if (tipo === "semi_festivo") return "bg-blue-100 text-blue-800";
-  return "bg-emerald-100 text-emerald-800";
+  if (tipo === "chiusura_aziendale") return "bc-holiday-chiusura";
+  if (tipo === "semi_festivo") return "bc-holiday-semifestivo";
+  if (tipo === "festivo_locale") return "bc-holiday-locale";
+  return "bc-holiday-nazionale";
 }
 
 function getHolidayTypeLabel(tipo) {
@@ -6076,7 +6233,21 @@ function getHolidayTypeLabel(tipo) {
 
 export default function Ferie({ initialSubTab = null, appParams = null, brand = null }) {
   const [rawConfig, setConfig] = useState(null);
-  const config = useMemo(() => buildFerieConfigFromAppParams(rawConfig, appParams), [rawConfig, appParams]);
+  const [draftHolidaysByYear, setDraftHolidaysByYear] = useState({});
+  const config = useMemo(() => {
+    const base = buildFerieConfigFromAppParams(rawConfig, appParams);
+    if (!base) return base;
+    const draftYears = Object.keys(draftHolidaysByYear);
+    if (draftYears.length === 0) return base;
+    const nextAnni = { ...(base.anni || {}) };
+    draftYears.forEach((yr) => {
+      nextAnni[yr] = {
+        ...(nextAnni[yr] || createDefaultYearData(yr)),
+        festivita: draftHolidaysByYear[yr],
+      };
+    });
+    return { ...base, anni: nextAnni };
+  }, [rawConfig, appParams, draftHolidaysByYear]);
   const [records, setRecords] = useState([]);
   const [rawBancaOreDoc, setBancaOreDoc] = useState(createInitialBancaOreDoc());
   const bancaOreDoc = useMemo(() => buildBancaOreDocFromAppParams(rawBancaOreDoc, appParams), [rawBancaOreDoc, appParams]);
@@ -6175,23 +6346,7 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
     });
 
     const unsubBancaOre = onSnapshot(userConfigDoc(db, "ferie_banca_ore", user.uid), (snap) => {
-      const defaults = createInitialBancaOreDoc();
-      if (snap.exists()) {
-        const data = snap.data();
-        setBancaOreDoc({
-          ...defaults,
-          ...data,
-          ancora: {
-            ...defaults.ancora,
-            ...(data.ancora || {}),
-          },
-          accrediti: Array.isArray(data.accrediti)
-            ? data.accrediti
-            : defaults.accrediti,
-        });
-      } else {
-        setBancaOreDoc(defaults);
-      }
+      setBancaOreDoc(mergeBancaOreDocWithDefaults(snap.exists() ? snap.data() : null));
     });
 
     return () => {
@@ -6353,17 +6508,25 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
       oreScalate: Number.isFinite(scal) ? scal : null,
     };
 
-    setConfig((prev) => {
-      const yearObj = prev.anni?.[selectedYear] || createDefaultYearData(selectedYear);
-      const list = Array.isArray(yearObj.festivita) ? yearObj.festivita : [];
-      const nextList = editingHoliday
-        ? list.map((item) => (item.id === editingHoliday.id ? entry : item))
-        : [...list, entry];
+    const currentList = Array.isArray(currentYearData?.festivita)
+      ? currentYearData.festivita
+      : [];
+    const nextList = editingHoliday
+      ? currentList.map((item) => (item.id === editingHoliday.id ? entry : item))
+      : [...currentList, entry];
 
+    setDraftHolidaysByYear((prev) => ({
+      ...prev,
+      [selectedYear]: nextList,
+    }));
+
+    setConfig((prev) => {
+      const basePrev = prev || createInitialFerieConfig();
+      const yearObj = basePrev.anni?.[selectedYear] || createDefaultYearData(selectedYear);
       return {
-        ...prev,
+        ...basePrev,
         anni: {
-          ...prev.anni,
+          ...(basePrev.anni || {}),
           [selectedYear]: {
             ...yearObj,
             festivita: nextList,
@@ -6379,13 +6542,23 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
 
   const handleDeleteHoliday = (h) => {
     if (!window.confirm(`Eliminare "${h.nome}" (${h.data})?`)) return;
+    const currentList = Array.isArray(currentYearData?.festivita)
+      ? currentYearData.festivita
+      : [];
+    const nextList = currentList.filter((item) => item.id !== h.id);
+
+    setDraftHolidaysByYear((prev) => ({
+      ...prev,
+      [selectedYear]: nextList,
+    }));
+
     setConfig((prev) => {
-      const yearObj = prev.anni?.[selectedYear] || createDefaultYearData(selectedYear);
-      const nextList = (yearObj.festivita || []).filter((item) => item.id !== h.id);
+      const basePrev = prev || createInitialFerieConfig();
+      const yearObj = basePrev.anni?.[selectedYear] || createDefaultYearData(selectedYear);
       return {
-        ...prev,
+        ...basePrev,
         anni: {
-          ...prev.anni,
+          ...(basePrev.anni || {}),
           [selectedYear]: {
             ...yearObj,
             festivita: nextList,
@@ -6393,24 +6566,54 @@ export default function Ferie({ initialSubTab = null, appParams = null, brand = 
         },
       };
     });
+    toast.info('Giornata rimossa dalla bozza (clicca "Salva configurazione" per confermare su Firebase).');
   };
 
-  // --- SALVA SU FIRESTORE (collezione separata ferie_config/main) ---
+  // --- SALVA SU FIRESTORE (ferie_config + sync festivitaPerAnno in app_params, per utente e per anno) ---
   const handleSaveAll = async () => {
     if (!user || !config) return;
     setSaving(true);
     try {
       const now = Timestamp.now();
       const author = getAuthorName(user);
+
+      // Costruisce la mappa completa festivitaPerAnno preservando tutti gli anni esistenti
+      const nextFestivitaPerAnno = {
+        ...(appParams?.orario?.festivitaPerAnno || {}),
+      };
+      Object.entries(config.anni || {}).forEach(([yr, yObj]) => {
+        if (Array.isArray(yObj?.festivita)) {
+          nextFestivitaPerAnno[yr] = yObj.festivita;
+        }
+      });
+
       await setDoc(
         userConfigDoc(db, "ferie_config", user.uid),
         {
           ...config,
-          creato_da: user.uid, autore_nome: author,
+          creato_da: user.uid,
+          autore_nome: author,
           updatedAt: now,
         },
         { merge: true }
       );
+
+      // Sincronizza le festività per anno anche in app_params (senza toccare dotazioni, saldi o altri parametri)
+      await setDoc(
+        userConfigDoc(db, "settings", user.uid, "app_params"),
+        {
+          orario: {
+            ...(appParams?.orario || {}),
+            festivitaPerAnno: nextFestivitaPerAnno,
+          },
+          creato_da: user.uid,
+          autore_nome: author,
+          updatedAt: now,
+        },
+        { merge: true }
+      );
+
+      setDraftHolidaysByYear({});
       toast.success("Configurazione Ferie e Banca Ore salvata!");
     } catch (err) {
       console.error("Errore salvataggio Ferie:", err);
@@ -7202,14 +7405,14 @@ function getCategoryName(catId) {
 }
 
 const LEGEND_ITEMS = [
-  { label: "Festività", cls: "bg-pink-200 text-pink-900" },
-  { label: "Possibile ponte", cls: "bg-sky-200 text-sky-900" },
-  { label: "Ferie fatte", cls: "bg-blue-600 text-white" },
-  { label: "Ferie pianificate", cls: "bg-indigo-200 text-indigo-900 ring-1 ring-indigo-400" },
-  { label: "Misto", cls: "bg-purple-500 text-white" },
-  { label: "Venerdì perm. ore", cls: "bg-yellow-300 text-yellow-950" },
-  { label: "Pre-ferie", cls: "bg-emerald-200 text-emerald-900" },
-  { label: "Giustificata", cls: "bg-orange-300 text-orange-950" },
+  { label: "Festività", cls: "bc-anno-festivita" },
+  { label: "Possibile ponte", cls: "bc-anno-ponte" },
+  { label: "Ferie fatte", cls: "bc-anno-fatto" },
+  { label: "Ferie pianificate", cls: "bc-anno-pianificato" },
+  { label: "Misto", cls: "bc-anno-misto" },
+  { label: "Venerdì perm. ore", cls: "bc-anno-venerdi" },
+  { label: "Pre-ferie", cls: "bc-anno-preferie" },
+  { label: "Giustificata", cls: "bc-anno-giustificata" },
 ];
 
 export default function FerieAnno({
@@ -7291,24 +7494,23 @@ export default function FerieAnno({
           const allFatto = dayRecords.every((r) => r.stato === "Fatto");
 
           if (isMisto) {
-            cellClass = "bg-purple-500 text-white font-black";
+            cellClass = "bc-anno-misto font-black";
             tag = "Misto";
           } else if (hasGiustificata) {
-            cellClass = "bg-orange-300 text-orange-950 font-black";
+            cellClass = "bc-anno-giustificata font-black";
             tag = "Assenza giustificata";
           } else if (isFridayHourPerm) {
-            cellClass = "bg-yellow-300 text-yellow-950 font-black";
+            cellClass = "bc-anno-venerdi font-black";
             tag = "Venerdì permesso a ore";
           } else if (allFatto) {
-            cellClass = "bg-blue-600 text-white font-black";
+            cellClass = "bc-anno-fatto font-black";
             tag = "Ferie / permesso (Fatto)";
           } else {
-            cellClass =
-              "bg-indigo-200 text-indigo-950 font-black ring-1 ring-inset ring-indigo-400";
+            cellClass = "bc-anno-pianificato font-black";
             tag = "Ferie / permesso (Pianificato)";
           }
         } else if (holiday && holiday.tipo !== "semi_festivo") {
-          cellClass = "bg-pink-200 text-pink-900 font-black";
+          cellClass = "bc-anno-festivita font-black";
           tag = holiday.nome;
         } else if (!isWeekend) {
           // Controlla se è possibile ponte (giorno lavorativo tra due giorni non lavorativi)
@@ -7320,13 +7522,13 @@ export default function FerieAnno({
           const isPreFerie = absenceDates.has(nextIso);
 
           if (isPreFerie) {
-            cellClass = "bg-emerald-200 text-emerald-900 font-black";
+            cellClass = "bc-anno-preferie font-black";
             tag = "Giorno pre-ferie";
           } else if (isPonte) {
-            cellClass = "bg-sky-200 text-sky-900 font-black";
+            cellClass = "bc-anno-ponte font-black";
             tag = "Possibile ponte";
           } else if (holiday && holiday.tipo === "semi_festivo") {
-            cellClass = "bg-pink-100 text-pink-800 font-bold ring-1 ring-inset ring-pink-300";
+            cellClass = "bc-anno-semifestivo font-bold";
             tag = holiday.nome;
           }
         }
@@ -7539,6 +7741,8 @@ export default function FerieAnno({
     </div>
   );
 }
+
+
 
 === src/components/FerieBancaOre.jsx ===
 import React, { useState, useMemo } from "react";
@@ -9625,7 +9829,7 @@ const INITIAL_PERIODS_2027 = [
     dal: "2027-10-01",
     al: "2027-10-04",
     attivo: true,
-    nota: "Venerdì + Lunedì",
+    nota: "Venerdì 01/10 (04/10 San Francesco festivo)",
   },
   {
     id: "p2027_dic",
@@ -9637,7 +9841,7 @@ const INITIAL_PERIODS_2027 = [
   },
 ];
 
-function expandPeriodWorkingDays(dalIso, alIso, holidaysSet, fridayHours = 5) {
+function expandPeriodWorkingDays(dalIso, alIso, holidaysByYear, fridayHours = 5) {
   if (!dalIso || !alIso) return { giorniLunGio: 0, venerdiCount: 0, oreVenerdi: 0, dates: [] };
   const start = new Date(dalIso + "T12:00:00");
   const end = new Date(alIso + "T12:00:00");
@@ -9658,8 +9862,10 @@ function expandPeriodWorkingDays(dalIso, alIso, holidaysSet, fridayHours = 5) {
     const d = String(curr.getDate()).padStart(2, "0");
     const iso = `${y}-${m}-${d}`;
     const dow = curr.getDay(); // 0=Dom, 1=Lun..4=Gio, 5=Ven, 6=Sab
+    const yearHolidaysSet =
+      typeof holidaysByYear === "function" ? holidaysByYear(String(y)) : holidaysByYear;
 
-    if (dow !== 0 && dow !== 6 && !holidaysSet.has(iso)) {
+    if (dow !== 0 && dow !== 6 && !(yearHolidaysSet && yearHolidaysSet.has(iso))) {
       if (dow === 5) {
         venerdiCount++;
         dates.push({ iso, type: "venerdi", qty: fridayHours, unita: "ore" });
@@ -9722,13 +9928,25 @@ export default function FeriePiano2027({ config }) {
   const rawFri = config?.orario?.blocchi?.venerdiIntero;
   const fridayHours = rawFri !== null && rawFri !== undefined && rawFri !== "" ? Number(rawFri) : null;
 
-  const holidays2027Set = useMemo(() => {
-    const list = config?.anni?.["2027"]?.festivita || [];
-    const set = new Set();
-    list.forEach((h) => {
-      if (h.data && h.tipo !== "semi_festivo") set.add(h.data);
-    });
-    return set;
+  // Legge festività nazionali, festivi locali e chiusure aziendali SOLO dalla pagina Festività (config)
+  const getHolidaysSetForYear = useMemo(() => {
+    const cache = new Map();
+    return (yearStr) => {
+      const y = String(yearStr || "2027");
+      if (cache.has(y)) return cache.get(y);
+      const list = Array.isArray(config?.anni?.[y]?.festivita)
+        ? config.anni[y].festivita
+        : [];
+      const set = new Set();
+      list.forEach((h) => {
+        const iso = String(h?.data || "").trim().slice(0, 10);
+        if (iso && h?.tipo !== "semi_festivo") {
+          set.add(iso);
+        }
+      });
+      cache.set(y, set);
+      return set;
+    };
   }, [config]);
 
   // Dotazioni 2027 lette dalle Impostazioni (se vuote -> null / "da definire")
@@ -9754,10 +9972,10 @@ export default function FeriePiano2027({ config }) {
   // Calcolo live dei periodi
   const enrichedPeriods = useMemo(() => {
     return activeList.map((p) => {
-      const calc = expandPeriodWorkingDays(p.dal, p.al, holidays2027Set, fridayHours ?? 0);
+      const calc = expandPeriodWorkingDays(p.dal, p.al, getHolidaysSetForYear, fridayHours ?? 0);
       return { ...p, ...calc };
     });
-  }, [activeList, holidays2027Set, fridayHours]);
+  }, [activeList, getHolidaysSetForYear, fridayHours]);
 
   const totals = useMemo(() => {
     const activeOnly = enrichedPeriods.filter((p) => p.attivo !== false);
@@ -10180,6 +10398,8 @@ export default function FeriePiano2027({ config }) {
 
 
 
+
+
 === src/components/FerieRegistro.jsx ===
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { db } from "../firebase/config";
@@ -10262,19 +10482,19 @@ function getCategoryShortLabel(catId) {
 function getCategoryBadgeClass(catId) {
   switch (catId) {
     case "ferie_giorni":
-      return "bg-emerald-100 text-emerald-800";
+      return "bc-ferie-cat-giorni";
     case "ferie_ore":
-      return "bg-teal-100 text-teal-800";
+      return "bc-ferie-cat-ore";
     case "ex_festivita":
-      return "bg-blue-100 text-blue-800";
+      return "bc-ferie-cat-exfest";
     case "art_39":
-      return "bg-indigo-100 text-indigo-800";
+      return "bc-ferie-cat-art39";
     case "banca_ore":
-      return "bg-violet-100 text-violet-800";
+      return "bc-ferie-cat-banca";
     case "assenze_giustificate":
-      return "bg-slate-200 text-slate-700";
+      return "bc-ferie-cat-giustificate";
     default:
-      return "bg-slate-100 text-slate-700";
+      return "bc-ferie-cat-giustificate";
   }
 }
 
@@ -10491,9 +10711,9 @@ export default function FerieRegistro({
         return;
       }
       finalUnita = form.unita || meta.unita;
-      // Regola Step 17: per i permessi a ore la quantità nel registro è quella SCALATA
-      finalQuantita =
-        finalUnita === "ore" ? calcOreScalate(parsedQ, roundUp) : parsedQ;
+      // Salva il valore esatto (interi o quarti d'ora) inserito nel campo "Ore scalate"
+      // (l'arrotondamento da "Ore effettive" avviene già in handleOreEffettiveChange)
+      finalQuantita = Math.round((parsedQ + Number.EPSILON) * 100) / 100;
     }
 
     // Se sono state indicate ore effettive, assicurati che compaiano nella nota
@@ -10546,16 +10766,26 @@ export default function FerieRegistro({
     }
   };
 
-  // Cambio rapido "Pianificato" -> "Fatto" con un solo pulsante
+  // Cambio stato "Pianificato" -> "Fatto" con conferma esplicita (evita click accidentali sul saldo)
   const handleMarkAsFatto = async (rec) => {
     if (!user) return;
+    const label = rec.voce || getCategoryShortLabel(rec.categoria);
+    const qtyText =
+      rec.quantita !== null && rec.quantita !== undefined && rec.quantita !== ""
+        ? ` (${rec.quantita} ${rec.unita || ""})`
+        : "";
+    const confirmed = window.confirm(
+      `Confermi di segnare come "Fatto" l'assenza del ${rec.data} — ${label}${qtyText}?\nIl saldo disponibile verrà aggiornato.`
+    );
+    if (!confirmed) return;
+
     try {
       await updateDoc(doc(db, "ferie_registro", rec.id), {
         stato: "Fatto",
         creato_da: user.uid, autore_nome: getAuthorName(user),
         updatedAt: Timestamp.now(),
       });
-      toast.success(`"${rec.voce || getCategoryShortLabel(rec.categoria)}" segnato come Fatto`);
+      toast.success(`"${label}" segnato come Fatto`);
     } catch (err) {
       console.error("Errore cambio stato:", err);
       toast.error("Errore nel cambio stato.");
@@ -10738,8 +10968,8 @@ export default function FerieRegistro({
                       <Input
                         id="reg-quantita"
                         type="number"
-                        step={isHourCategory ? "1" : "0.5"}
-                        min="0.5"
+                        step={isHourCategory ? "0.25" : "0.5"}
+                        min="0"
                         required
                         placeholder={isHourCategory ? "Es. 4" : "1"}
                         value={form.quantita}
@@ -10761,8 +10991,8 @@ export default function FerieRegistro({
                         <Input
                           id="reg-effettive"
                           type="number"
-                          step="0.5"
-                          min="0.5"
+                          step="0.25"
+                          min="0"
                           placeholder="Es. 3.5"
                           value={form.oreEffettive}
                           onChange={(e) => handleOreEffettiveChange(e.target.value)}
@@ -10949,14 +11179,14 @@ export default function FerieRegistro({
                     : rec.data;
 
                 return (
-                  <TableRow key={rec.id} className="hover:bg-slate-50/60">
+                  <TableRow key={rec.id} className="bc-ferie-row">
                     <TableCell className="pl-6 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-xs font-black text-slate-900 capitalize">
                           {dateFormatted}
                         </span>
                         {isMisto && (
-                          <Badge className="bg-purple-100 text-purple-800 hover:bg-purple-100 border-none text-[8px] font-black uppercase px-1.5 py-0.5 flex items-center gap-0.5">
+                          <Badge className="bc-ferie-cat-misto text-[8px] font-black uppercase px-1.5 py-0.5 flex items-center gap-0.5">
                             <Sparkles size={8} /> Misto
                           </Badge>
                         )}
@@ -10964,7 +11194,7 @@ export default function FerieRegistro({
                     </TableCell>
                     <TableCell className="py-3">
                       <Badge
-                        className={`${getCategoryBadgeClass(rec.categoria)} hover:opacity-90 border-none text-[9px] font-black uppercase`}
+                        className={`${getCategoryBadgeClass(rec.categoria)} text-[9px] font-black uppercase`}
                       >
                         {getCategoryShortLabel(rec.categoria)}
                       </Badge>
@@ -10981,11 +11211,11 @@ export default function FerieRegistro({
                     </TableCell>
                     <TableCell className="py-3">
                       {rec.stato === "Fatto" ? (
-                        <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-none text-[9px] font-black uppercase flex items-center gap-1 w-fit">
+                        <Badge className="bc-ferie-stato-fatto text-[9px] font-black uppercase flex items-center gap-1 w-fit">
                           <CheckCircle2 size={10} /> Fatto
                         </Badge>
                       ) : (
-                        <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-none text-[9px] font-black uppercase flex items-center gap-1 w-fit">
+                        <Badge className="bc-ferie-stato-pianificato text-[9px] font-black uppercase flex items-center gap-1 w-fit">
                           <Clock size={10} /> Pianificato
                         </Badge>
                       )}
@@ -11001,23 +11231,23 @@ export default function FerieRegistro({
                       )}
                     </TableCell>
                     <TableCell className="text-right pr-6 py-3">
-                      <div className="flex items-center justify-end gap-1">
+                      <div className="flex items-center justify-end gap-1.5">
                         {rec.stato === "Pianificato" && (
                           <Button
                             type="button"
                             size="sm"
                             onClick={() => handleMarkAsFatto(rec)}
-                            title="Segna come Fatto"
-                            className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[9px] font-black uppercase"
+                            title="Segna come Fatto (richiede conferma)"
+                            className="bc-ferie-action-fatto h-8 px-3 rounded-xl text-[10px] font-black uppercase tracking-wide"
                           >
-                            <Check size={11} className="mr-1" /> Fatto
+                            <Check size={12} className="mr-1" /> Segna fatto
                           </Button>
                         )}
                         <button
                           type="button"
                           onClick={() => handleEditRow(rec)}
                           title="Modifica assenza"
-                          className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg"
+                          className="bc-ferie-icon-btn bc-ferie-icon-edit p-2 rounded-lg"
                         >
                           <Edit2 size={14} />
                         </button>
@@ -11025,7 +11255,7 @@ export default function FerieRegistro({
                           type="button"
                           onClick={() => handleDeleteRow(rec)}
                           title="Elimina assenza"
-                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg"
+                          className="bc-ferie-icon-btn bc-ferie-icon-delete p-2 rounded-lg"
                         >
                           <Trash2 size={14} />
                         </button>
@@ -11052,6 +11282,8 @@ export default function FerieRegistro({
     </div>
   );
 }
+
+
 
 
 
@@ -12046,6 +12278,7 @@ import {
 import {
   formatCurrency,
   computeMonthlyBudgetStatus,
+  getBudgetMonthForDate,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
@@ -12059,7 +12292,7 @@ import {
   buildBancaOreDocFromAppParams,
 } from "../utils/appParamsUtils";
 import { FERIE_CATEGORIES_META, createInitialFerieConfig } from "../utils/ferieUtils";
-import { computeBancaOreState, formatOre } from "../utils/bancaOreUtils";
+import { computeBancaOreState, formatOre, mergeBancaOreDocWithDefaults } from "../utils/bancaOreUtils";
 import { toMillis } from "../utils/ideeUtils";
 import { formatIsoDateIt } from "../utils/palestraUtils";
 import { APP_SECTIONS, getSectionName } from "../utils/sectionsConfig";
@@ -12163,8 +12396,7 @@ export default function Home({
     const unsubBancaOre = onSnapshot(
       userConfigDoc(db, "ferie_banca_ore", user.uid),
       (snap) => {
-        if (snap.exists()) setRawBancaOreDoc(snap.data());
-        else setRawBancaOreDoc(null);
+        setRawBancaOreDoc(mergeBancaOreDocWithDefaults(snap.exists() ? snap.data() : null));
       },
       onErr("ferie_banca_ore")
     );
@@ -12210,16 +12442,20 @@ export default function Home({
   // 1. SOLDI (stessa funzione condivisa di calcolo budget della dashboard Soldi)
   // =========================================================================
   const refundsMap = useMemo(() => getLinkedRefundsMap(transactions), [transactions]);
+  const activeBudgetPeriod = useMemo(
+    () => getBudgetMonthForDate(oggi, transactions, appParams),
+    [transactions, appParams]
+  );
   const budgetStatus = useMemo(
     () =>
       computeMonthlyBudgetStatus(
         transactions,
         settings,
         appParams,
-        currentYear,
-        currentMonthIdx
+        activeBudgetPeriod.year,
+        activeBudgetPeriod.monthIdx
       ),
-    [transactions, settings, appParams, currentYear, currentMonthIdx]
+    [transactions, settings, appParams, activeBudgetPeriod]
   );
 
   const soldiSummary = useMemo(() => {
@@ -12230,17 +12466,7 @@ export default function Home({
     });
 
     const monthExpenses = monthTxs.filter((t) => getTransactionTipo(t) === "uscita");
-    const monthIncomes = monthTxs.filter((t) => {
-      const tipo = getTransactionTipo(t);
-      return tipo === "entrata" || (tipo === "rimborso" && !t.rimborsa_movimento);
-    });
-
-    const totalOut = monthExpenses.reduce(
-      (sum, t) => sum + getNetExpenseAmount(t, refundsMap),
-      0
-    );
-    const totalIn = monthIncomes.reduce((sum, t) => sum + Number(t.amount || 0), 0);
-    const saldoMese = Math.round((totalIn - totalOut + Number.EPSILON) * 100) / 100;
+    const saldoMese = budgetStatus.monthNetBalance;
 
     const pendingSubs = subscriptions
       .filter((s) => isSubscriptionActiveInMonth(s, currentYear, currentMonthIdx))
@@ -12254,7 +12480,7 @@ export default function Home({
       saldoMese,
       nextRenewal,
     };
-  }, [transactions, subscriptions, refundsMap, currentYear, currentMonthIdx]);
+  }, [transactions, subscriptions, budgetStatus, currentYear, currentMonthIdx]);
 
   // =========================================================================
   // 2. FERIE
@@ -12445,7 +12671,7 @@ export default function Home({
                   </span>
                 </div>
                 <div className="flex justify-between items-baseline gap-2 p-2.5 rounded-xl bg-slate-50">
-                  <span className="text-slate-500 font-bold">Budget mensile usato</span>
+                  <span className="text-slate-500 font-bold">Budget usato ({budgetStatus.period?.label})</span>
                   <span
                     data-testid="home-soldi-budget"
                     className={`font-black ${
@@ -15376,16 +15602,17 @@ export default function IdeeStato({
 
 
 === src/components/ImpostazioniBrand.jsx ===
-import React, { useState, useEffect, useMemo } from "react";
-import { db } from "../firebase/config";
+import React, { useState, useEffect, useMemo, useRef } from "react";
+import { db, storage } from "../firebase/config";
+import { ref as storageRef, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { Palette, Save, RotateCcw, CheckCircle2, History } from "lucide-react";
+import { Palette, Save, RotateCcw, CheckCircle2, History, Eye, ChevronDown, ChevronRight, Upload, Trash2 } from "lucide-react";
 import {
-  MAIN_ICON_VARIANTS,
+  LOGO_VARIANTS,
   SECTION_ICON_VARIANTS,
   createInitialBrand,
   mergeBrandWithDefaults,
@@ -15393,16 +15620,16 @@ import {
   applyBrandToDocument,
   formatBrandHistoryLine,
 } from "../utils/brandUtils";
-import { BrandLogo, SectionIcon } from "./BrandIcons";
-import Logo, { DEFAULT_LOGO_STROKE_WIDTH } from "./Logo";
+import { SectionIcon } from "./BrandIcons";
+import Logo from "./Logo";
 
 export default function ImpostazioniBrand({ user, brand: currentBrand }) {
   const [form, setForm] = useState(() => mergeBrandWithDefaults(currentBrand));
   const [saving, setSaving] = useState(false);
-  const [previewStroke, setPreviewStroke] = useState(DEFAULT_LOGO_STROKE_WIDTH);
-  const [previewPeakGap, setPreviewPeakGap] = useState(0);
-  const [previewBaseInset, setPreviewBaseInset] = useState(0);
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [uploadingRaster, setUploadingRaster] = useState(false);
   const [confirmation, setConfirmation] = useState("");
+  const rasterInputRef = useRef(null);
 
   useEffect(() => {
     if (currentBrand) {
@@ -15415,7 +15642,6 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
   const updateForm = (updater) => {
     setForm((prev) => {
       const next = typeof updater === "function" ? updater(prev) : { ...prev, ...updater };
-      // Anteprima live immediata su tutta l'app
       applyBrandToDocument(next);
       return next;
     });
@@ -15451,11 +15677,79 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
       setForm(saved);
       applyBrandToDocument(saved);
       const line = formatBrandHistoryLine(saved, user);
-      setConfirmation(`Ripristinati i valori iniziali di Basecamp. ${line || ""}`);
+      setConfirmation(`Ripristinati i valori iniziali di Basecamp (solo picco verde). ${line || ""}`);
       toast.success("Brand ripristinato ai valori iniziali Basecamp!");
     } catch (err) {
       console.error("Errore ripristino brand:", err);
       toast.error("Errore durante il ripristino.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUploadRasterLogo = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !user) return;
+    setUploadingRaster(true);
+    setConfirmation("");
+    try {
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const path = `users/${user.uid}/brand/logo_raster_${Date.now()}_${safeName}`;
+      const fRef = storageRef(storage, path);
+      await uploadBytes(fRef, file, { contentType: file.type || "image/png" });
+      const url = await getDownloadURL(fRef);
+
+      if (form.rasterLogoPath) {
+        try {
+          await deleteObject(storageRef(storage, form.rasterLogoPath));
+        } catch {
+          // ignore missing previous file
+        }
+      }
+
+      const nextBrand = mergeBrandWithDefaults({
+        ...form,
+        rasterLogoUrl: url,
+        rasterLogoPath: path,
+      });
+      const saved = await saveBrand(db, nextBrand, user, "Caricato logo raster");
+      setForm(saved);
+      applyBrandToDocument(saved);
+      setConfirmation("Logo raster caricato e collegato a favicon e schermata Home.");
+      toast.success("Logo raster salvato!");
+    } catch (err) {
+      console.error("Errore upload logo raster:", err);
+      toast.error("Errore durante il caricamento del logo raster.");
+    } finally {
+      setUploadingRaster(false);
+      if (rasterInputRef.current) rasterInputRef.current.value = "";
+    }
+  };
+
+  const handleRemoveRasterLogo = async () => {
+    if (!user) return;
+    setSaving(true);
+    try {
+      if (form.rasterLogoPath) {
+        try {
+          await deleteObject(storageRef(storage, form.rasterLogoPath));
+        } catch {
+          // ignore
+        }
+      }
+      const nextBrand = mergeBrandWithDefaults({
+        ...form,
+        rasterLogoUrl: "",
+        rasterLogoPath: "",
+      });
+      const saved = await saveBrand(db, nextBrand, user, "Rimozione logo raster (ritorno a SVG)");
+      setForm(saved);
+      applyBrandToDocument(saved);
+      setConfirmation("Logo raster rimosso: favicon ripristinata al logo SVG.");
+      toast.success("Ripristinato logo SVG!");
+    } catch (err) {
+      console.error("Errore rimozione logo raster:", err);
+      toast.error("Errore nella rimozione del logo raster.");
     } finally {
       setSaving(false);
     }
@@ -15474,13 +15768,13 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
             Brand e Interfaccia
           </CardTitle>
           <p className="text-xs text-slate-500">
-            Nome dell'app, colori del tema, logo principale e icone delle sezioni (salvati su Firebase).
+            Nome dell'app, colori del tema, variante del logo Basecamp e icone delle sezioni.
           </p>
           {historyLine && (
             <p
               id="brand-last-updated"
               data-testid="brand-last-updated"
-              className="text-[11px] font-bold flex items-center gap-1.5 pt-0.5"
+              className="text-xs font-bold flex items-center gap-1.5 pt-0.5"
               style={{ color: "var(--bc-accent)" }}
             >
               <History size={12} /> {historyLine}
@@ -15527,255 +15821,10 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
           </div>
         )}
 
-        {/* RIQUADRO ANTEPRIMA NUOVO LOGO BASECAMP (prima dell'applicazione globale) */}
-        <div
-          id="brand-logo-preview-box"
-          data-testid="brand-logo-preview-box"
-          className="p-5 rounded-3xl bg-slate-50 border-2 border-slate-200 space-y-4"
-        >
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
-            <div>
-              <h3 className="text-sm font-black uppercase tracking-tight text-slate-900">
-                Anteprima logo — Nuovo disegno Basecamp
-              </h3>
-              <p className="text-xs text-slate-500">
-                Confronto su sfondo scuro e chiaro a 16px, 32px, dimensione header (30px) e login (52px) per entrambe le varianti.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setPreviewStroke(DEFAULT_LOGO_STROKE_WIDTH);
-                setPreviewPeakGap(0);
-                setPreviewBaseInset(0);
-              }}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bc-tab-inactive"
-            >
-              Reset proporzioni
-            </button>
-          </div>
-
-          {/* Controlli parametrici rapidi per rifinire cime, base e spessore */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-2xl bg-white border border-slate-200 text-xs">
-            <label className="space-y-1">
-              <span className="font-bold text-slate-500 block">
-                Distanza cime ({previewPeakGap >= 0 ? `+${previewPeakGap}` : previewPeakGap})
-              </span>
-              <input
-                type="range"
-                min="-2"
-                max="2"
-                step="0.5"
-                value={previewPeakGap}
-                onChange={(e) => setPreviewPeakGap(Number(e.target.value))}
-                className="w-full accent-emerald-400"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold text-slate-500 block">
-                Accorcia base ({previewBaseInset})
-              </span>
-              <input
-                type="range"
-                min="0"
-                max="5"
-                step="0.5"
-                value={previewBaseInset}
-                onChange={(e) => setPreviewBaseInset(Number(e.target.value))}
-                className="w-full accent-emerald-400"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="font-bold text-slate-500 block">
-                Spessore linea ({previewStroke}px)
-              </span>
-              <input
-                type="range"
-                min="1.8"
-                max="3.4"
-                step="0.2"
-                value={previewStroke}
-                onChange={(e) => setPreviewStroke(Number(e.target.value))}
-                className="w-full accent-emerald-400"
-              />
-            </label>
-          </div>
-
-          {/* Griglia 2 varianti × 2 sfondi (scuro e chiaro) */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {[
-              { id: "peak", title: "Variante 1 (iniziale): Solo picco (senza quadrato)" },
-              { id: "square", title: "Variante 2: Picco nel quadrato arrotondato" },
-            ].map((v) => (
-              <div
-                key={v.id}
-                data-testid={`logo-preview-variant-${v.id}`}
-                className="p-4 rounded-2xl bg-white border border-slate-200 space-y-3"
-              >
-                <p className="text-xs font-black uppercase text-slate-800">{v.title}</p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* SFONDO SCURO */}
-                  <div
-                    style={{ backgroundColor: form.bgColor || "#0e1116", color: form.textColor || "#eef4f8" }}
-                    className="p-3.5 rounded-2xl border border-slate-700 space-y-3"
-                  >
-                    <p className="text-xs font-bold opacity-70">Sfondo scuro ({form.bgColor || "#0e1116"})</p>
-
-                    <div className="flex items-center gap-4">
-                      <div className="flex flex-col items-center gap-1">
-                        <Logo
-                          variant={v.id}
-                          size={16}
-                          color={form.accentColor}
-                          bgColor={form.bgColor}
-                          strokeWidth={previewStroke}
-                          peakGap={previewPeakGap}
-                          baseInset={previewBaseInset}
-                          alt="Basecamp"
-                        />
-                        <span className="text-xs opacity-75">16px</span>
-                      </div>
-
-                      <div className="flex flex-col items-center gap-1">
-                        <Logo
-                          variant={v.id}
-                          size={32}
-                          color={form.accentColor}
-                          bgColor={form.bgColor}
-                          strokeWidth={previewStroke}
-                          peakGap={previewPeakGap}
-                          baseInset={previewBaseInset}
-                          alt="Basecamp"
-                        />
-                        <span className="text-xs opacity-75">32px</span>
-                      </div>
-                    </div>
-
-                    {/* Dimensione Header (30px accanto al nome) */}
-                    <div className="pt-2 border-t border-white/10">
-                      <span className="text-xs opacity-70 block mb-1">Header (30px)</span>
-                      <div className="flex items-center gap-2">
-                        <Logo
-                          variant={v.id}
-                          size={30}
-                          color={form.accentColor}
-                          bgColor={form.bgColor}
-                          strokeWidth={previewStroke}
-                          peakGap={previewPeakGap}
-                          baseInset={previewBaseInset}
-                          alt="Basecamp"
-                        />
-                        <span className="text-base font-black tracking-tight" style={{ color: form.textColor || "#eef4f8" }}>
-                          {form.appName || "Basecamp"}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Dimensione Login (52px) */}
-                    <div className="pt-2 border-t border-white/10 flex flex-col items-center text-center">
-                      <span className="text-xs opacity-70 mb-1.5">Login (52px)</span>
-                      <Logo
-                        variant={v.id}
-                        size={52}
-                        color={form.accentColor}
-                        bgColor={form.bgColor}
-                        strokeWidth={previewStroke}
-                        peakGap={previewPeakGap}
-                        baseInset={previewBaseInset}
-                        alt="Basecamp"
-                      />
-                      <span className="text-sm font-black mt-1" style={{ color: form.textColor || "#eef4f8" }}>
-                        {form.appName || "Basecamp"}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* SFONDO CHIARO */}
-                  <div
-                    style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
-                    className="p-3.5 rounded-2xl border border-slate-300 space-y-3"
-                  >
-                    <p className="text-xs font-bold text-slate-500">Sfondo chiaro (#ffffff)</p>
-
-                    <div className="flex items-center gap-4">
-                      <div className="flex flex-col items-center gap-1">
-                        <Logo
-                          variant={v.id}
-                          size={16}
-                          color={form.accentColor}
-                          bgColor={form.bgColor}
-                          strokeWidth={previewStroke}
-                          peakGap={previewPeakGap}
-                          baseInset={previewBaseInset}
-                          alt="Basecamp"
-                        />
-                        <span className="text-xs text-slate-500">16px</span>
-                      </div>
-
-                      <div className="flex flex-col items-center gap-1">
-                        <Logo
-                          variant={v.id}
-                          size={32}
-                          color={form.accentColor}
-                          bgColor={form.bgColor}
-                          strokeWidth={previewStroke}
-                          peakGap={previewPeakGap}
-                          baseInset={previewBaseInset}
-                          alt="Basecamp"
-                        />
-                        <span className="text-xs text-slate-500">32px</span>
-                      </div>
-                    </div>
-
-                    {/* Dimensione Header (30px accanto al nome) */}
-                    <div className="pt-2 border-t border-slate-200">
-                      <span className="text-xs text-slate-500 block mb-1">Header (30px)</span>
-                      <div className="flex items-center gap-2">
-                        <Logo
-                          variant={v.id}
-                          size={30}
-                          color={form.accentColor}
-                          bgColor={form.bgColor}
-                          strokeWidth={previewStroke}
-                          peakGap={previewPeakGap}
-                          baseInset={previewBaseInset}
-                          alt="Basecamp"
-                        />
-                        <span className="text-base font-black tracking-tight text-slate-900">
-                          {form.appName || "Basecamp"}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Dimensione Login (52px) */}
-                    <div className="pt-2 border-t border-slate-200 flex flex-col items-center text-center">
-                      <span className="text-xs text-slate-500 mb-1.5">Login (52px)</span>
-                      <Logo
-                        variant={v.id}
-                        size={52}
-                        color={form.accentColor}
-                        bgColor={form.bgColor}
-                        strokeWidth={previewStroke}
-                        peakGap={previewPeakGap}
-                        baseInset={previewBaseInset}
-                        alt="Basecamp"
-                      />
-                      <span className="text-sm font-black mt-1 text-slate-900">
-                        {form.appName || "Basecamp"}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* NOME APP + ANTEPRIMA */}
+        {/* NOME APP + ANTEPRIMA LIVE */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
           <div className="space-y-1.5">
-            <Label htmlFor="brand-app-name" className="text-[10px] font-black uppercase text-slate-400">
+            <Label htmlFor="brand-app-name" className="text-xs font-black uppercase text-slate-400">
               Nome dell'app
             </Label>
             <Input
@@ -15790,18 +15839,22 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
           </div>
 
           <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center gap-3">
-            <BrandLogo
-              variant={form.mainIcon}
-              size={36}
-              accentColor={form.accentColor}
+            <Logo
+              variant={form.logoVariant}
+              size={34}
+              color={form.accentColor}
               bgColor={form.bgColor}
+              strokeWidth={form.logoStrokeWidth}
+              peakGap={form.logoPeakGap}
+              baseInset={form.logoBaseInset}
+              alt="Basecamp"
             />
             <div>
               <p className="text-base font-black tracking-tight" style={{ color: form.textColor }}>
                 {form.appName || "Basecamp"}
               </p>
-              <p className="text-[10px] font-bold text-slate-400">
-                Anteprima logo e titolo (favicon aggiornata automaticamente)
+              <p className="text-xs font-bold text-slate-400">
+                Header, Home, Login e favicon sincronizzati
               </p>
             </div>
           </div>
@@ -15815,7 +15868,7 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
             { id: "brand-accent-color", key: "accentColor", label: "Colore di accento" },
           ].map((c) => (
             <div key={c.key} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-              <Label htmlFor={c.id} className="text-[10px] font-black uppercase text-slate-400">
+              <Label htmlFor={c.id} className="text-xs font-black uppercase text-slate-400">
                 {c.label}
               </Label>
               <div className="flex items-center gap-2">
@@ -15838,39 +15891,298 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
           ))}
         </div>
 
-        {/* ICONA PRINCIPALE (4 VARIANTI SVG) */}
-        <div className="space-y-2">
-          <Label className="text-[10px] font-black uppercase text-slate-400">
-            Icona principale dell'app
-          </Label>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            {MAIN_ICON_VARIANTS.map((v) => {
-              const active = form.mainIcon === v.id;
+        {/* VARIANTE LOGO PRINCIPALE BASECAMP */}
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Label className="text-xs font-black uppercase text-slate-400">
+              Variante logo Basecamp
+            </Label>
+            <button
+              id="btn-toggle-logo-preview"
+              data-testid="btn-toggle-logo-preview"
+              type="button"
+              aria-expanded={isPreviewOpen}
+              onClick={() => setIsPreviewOpen((prev) => !prev)}
+              className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-black bc-tab-inactive flex items-center gap-1.5"
+            >
+              <Eye size={14} />
+              Anteprima logo (16px, 32px, header, login)
+              {isPreviewOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {LOGO_VARIANTS.map((v) => {
+              const active = form.logoVariant === v.id;
               return (
                 <button
                   key={v.id}
-                  id={`brand-main-icon-${v.id}`}
-                  data-testid={`brand-main-icon-${v.id}`}
+                  id={`brand-logo-variant-${v.id}`}
+                  data-testid={`brand-logo-variant-${v.id}`}
                   type="button"
-                  onClick={() => updateForm({ mainIcon: v.id })}
-                  className={`p-3 rounded-2xl border-2 flex items-center gap-2.5 text-left min-h-[48px] transition-all ${
+                  onClick={() => updateForm({ logoVariant: v.id, mainIcon: v.id })}
+                  className={`p-3.5 rounded-2xl border-2 flex items-center gap-3 text-left min-h-[54px] transition-all ${
                     active ? "bc-selected-ring" : "border-slate-200 bg-slate-50"
                   }`}
                 >
-                  <BrandLogo
+                  <Logo
                     variant={v.id}
-                    size={28}
-                    accentColor={form.accentColor}
+                    size={30}
+                    color={form.accentColor}
                     bgColor={form.bgColor}
+                    strokeWidth={form.logoStrokeWidth}
+                    peakGap={form.logoPeakGap}
+                    baseInset={form.logoBaseInset}
+                    alt="Basecamp"
                   />
                   <span className="text-xs font-black">{v.label}</span>
                 </button>
               );
             })}
           </div>
+
+          {isPreviewOpen && (
+            <div
+              id="brand-logo-preview-box"
+              data-testid="brand-logo-preview-box"
+              className="p-4 rounded-3xl bg-slate-50 border border-slate-200 space-y-4 mt-2"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-2xl bg-white border border-slate-200 text-xs">
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-500 block">
+                    Distanza cime ({form.logoPeakGap >= 0 ? `+${form.logoPeakGap}` : form.logoPeakGap})
+                  </span>
+                  <input
+                    type="range"
+                    min="-2"
+                    max="2"
+                    step="0.5"
+                    value={form.logoPeakGap}
+                    onChange={(e) => updateForm({ logoPeakGap: Number(e.target.value) })}
+                    className="w-full accent-emerald-400"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-500 block">
+                    Accorcia base ({form.logoBaseInset})
+                  </span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="5"
+                    step="0.5"
+                    value={form.logoBaseInset}
+                    onChange={(e) => updateForm({ logoBaseInset: Number(e.target.value) })}
+                    className="w-full accent-emerald-400"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-bold text-slate-500 block">
+                    Spessore linea ({form.logoStrokeWidth}px)
+                  </span>
+                  <input
+                    type="range"
+                    min="1.8"
+                    max="3.4"
+                    step="0.2"
+                    value={form.logoStrokeWidth}
+                    onChange={(e) => updateForm({ logoStrokeWidth: Number(e.target.value) })}
+                    className="w-full accent-emerald-400"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {LOGO_VARIANTS.map((v) => (
+                  <div
+                    key={v.id}
+                    data-testid={`logo-preview-variant-${v.id}`}
+                    className="p-4 rounded-2xl bg-white border border-slate-200 space-y-3"
+                  >
+                    <p className="text-xs font-black uppercase text-slate-800">{v.label}</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div
+                        style={{ backgroundColor: form.bgColor || "#0e1116", color: form.textColor || "#eef4f8" }}
+                        className="p-3 rounded-2xl border border-slate-700 space-y-2.5"
+                      >
+                        <p className="text-xs font-bold opacity-70">Sfondo scuro</p>
+                        <div className="flex items-center gap-4">
+                          <div className="flex flex-col items-center gap-1">
+                            <Logo
+                              variant={v.id}
+                              size={16}
+                              color={form.accentColor}
+                              bgColor={form.bgColor}
+                              strokeWidth={form.logoStrokeWidth}
+                              peakGap={form.logoPeakGap}
+                              baseInset={form.logoBaseInset}
+                              alt="Basecamp"
+                            />
+                            <span className="text-xs opacity-75">16px</span>
+                          </div>
+                          <div className="flex flex-col items-center gap-1">
+                            <Logo
+                              variant={v.id}
+                              size={32}
+                              color={form.accentColor}
+                              bgColor={form.bgColor}
+                              strokeWidth={form.logoStrokeWidth}
+                              peakGap={form.logoPeakGap}
+                              baseInset={form.logoBaseInset}
+                              alt="Basecamp"
+                            />
+                            <span className="text-xs opacity-75">32px</span>
+                          </div>
+                        </div>
+                        <div className="pt-2 border-t border-white/10">
+                          <span className="text-xs opacity-70 block mb-1">Header (30px)</span>
+                          <div className="flex items-center gap-2">
+                            <Logo
+                              variant={v.id}
+                              size={30}
+                              color={form.accentColor}
+                              bgColor={form.bgColor}
+                              strokeWidth={form.logoStrokeWidth}
+                              peakGap={form.logoPeakGap}
+                              baseInset={form.logoBaseInset}
+                              alt="Basecamp"
+                            />
+                            <span className="text-sm font-black">{form.appName || "Basecamp"}</span>
+                          </div>
+                        </div>
+                        <div className="pt-2 border-t border-white/10 flex flex-col items-center text-center">
+                          <span className="text-xs opacity-70 mb-1">Login (52px)</span>
+                          <Logo
+                            variant={v.id}
+                            size={52}
+                            color={form.accentColor}
+                            bgColor={form.bgColor}
+                            strokeWidth={form.logoStrokeWidth}
+                            peakGap={form.logoPeakGap}
+                            baseInset={form.logoBaseInset}
+                            alt="Basecamp"
+                          />
+                        </div>
+                      </div>
+
+                      <div
+                        style={{ backgroundColor: "#ffffff", color: "#0f172a" }}
+                        className="p-3 rounded-2xl border border-slate-300 space-y-2.5"
+                      >
+                        <p className="text-xs font-bold text-slate-500">Sfondo chiaro</p>
+                        <div className="flex items-center gap-4">
+                          <div className="flex flex-col items-center gap-1">
+                            <Logo
+                              variant={v.id}
+                              size={16}
+                              color={form.accentColor}
+                              bgColor={form.bgColor}
+                              strokeWidth={form.logoStrokeWidth}
+                              peakGap={form.logoPeakGap}
+                              baseInset={form.logoBaseInset}
+                              alt="Basecamp"
+                            />
+                            <span className="text-xs text-slate-500">16px</span>
+                          </div>
+                          <div className="flex flex-col items-center gap-1">
+                            <Logo
+                              variant={v.id}
+                              size={32}
+                              color={form.accentColor}
+                              bgColor={form.bgColor}
+                              strokeWidth={form.logoStrokeWidth}
+                              peakGap={form.logoPeakGap}
+                              baseInset={form.logoBaseInset}
+                              alt="Basecamp"
+                            />
+                            <span className="text-xs text-slate-500">32px</span>
+                          </div>
+                        </div>
+                        <div className="pt-2 border-t border-slate-200">
+                          <span className="text-xs text-slate-500 block mb-1">Header (30px)</span>
+                          <div className="flex items-center gap-2">
+                            <Logo
+                              variant={v.id}
+                              size={30}
+                              color={form.accentColor}
+                              bgColor={form.bgColor}
+                              strokeWidth={form.logoStrokeWidth}
+                              peakGap={form.logoPeakGap}
+                              baseInset={form.logoBaseInset}
+                              alt="Basecamp"
+                            />
+                            <span className="text-sm font-black text-slate-900">{form.appName || "Basecamp"}</span>
+                          </div>
+                        </div>
+                        <div className="pt-2 border-t border-slate-200 flex flex-col items-center text-center">
+                          <span className="text-xs text-slate-500 mb-1">Login (52px)</span>
+                          <Logo
+                            variant={v.id}
+                            size={52}
+                            color={form.accentColor}
+                            bgColor={form.bgColor}
+                            strokeWidth={form.logoStrokeWidth}
+                            peakGap={form.logoPeakGap}
+                            baseInset={form.logoBaseInset}
+                            alt="Basecamp"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* NOMI E ICONE DELLE 6 SEZIONI (unica fonte per Home, barre e titoli) */}
+        {/* LOGO RASTER OPZIONALE */}
+        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+          <div className="space-y-0.5">
+            <Label htmlFor="brand-raster-upload" className="text-xs font-black uppercase text-slate-500">
+              Logo raster (opzionale — per schermata Home / condivisione)
+            </Label>
+            <p className="text-xs text-slate-500">
+              {form.rasterLogoUrl
+                ? "Logo raster attivo per favicon e schermata Home. Nell'app resta attivo il logo SVG."
+                : "Nessun file raster caricato: la favicon usa automaticamente il logo SVG."}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <input
+              ref={rasterInputRef}
+              id="brand-raster-upload"
+              data-testid="brand-raster-upload"
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              onChange={handleUploadRasterLogo}
+              className="hidden"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              disabled={uploadingRaster}
+              onClick={() => rasterInputRef.current?.click()}
+              className="rounded-xl text-xs font-bold min-h-[44px]"
+            >
+              <Upload size={13} className="mr-1.5" />
+              {uploadingRaster ? "Caricamento..." : "Carica PNG/WebP"}
+            </Button>
+            {form.rasterLogoUrl && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={handleRemoveRasterLogo}
+                className="rounded-xl text-xs font-bold min-h-[44px] text-rose-500"
+              >
+                <Trash2 size={13} className="mr-1.5" /> Usa SVG
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* NOMI E ICONE DELLE 6 SEZIONI */}
         <div className="space-y-3">
           <Label className="text-xs font-black uppercase text-slate-400">
             Nomi e icone delle sezioni (Home, barre di navigazione e titoli)
@@ -15935,7 +16247,7 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
                             size={18}
                             color={active ? form.accentColor : "currentColor"}
                           />
-                          <span className="text-[10px] font-bold">{v.label}</span>
+                          <span className="text-xs font-bold">{v.label}</span>
                         </button>
                       );
                     })}
@@ -15949,7 +16261,6 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
     </Card>
   );
 }
-
 
 === src/components/ImpostazioniParametri.jsx ===
 import React, { useState, useEffect, useMemo } from "react";
@@ -17468,21 +17779,18 @@ export function getLogoGeometry({
   const gap = Number(peakGap) || 0;
   const inset = Number(baseInset) || 0;
 
-  // Cima principale (alta, a sinistra)
   const mainLeftX = Math.max(2.5, 4.5 - gap * 0.4);
   const mainApexX = Math.max(8, 13.0 - gap * 0.5);
   const mainApexY = 8.0;
   const mainRightX = Math.min(24, 20.5 - gap * 0.2);
   const footY = 21.2;
 
-  // Cima secondaria (più bassa, affiancata a destra)
   const secStartX = Math.max(14, 17.4 + gap * 0.2);
   const secStartY = 16.4;
   const secApexX = Math.min(26, 22.4 + gap * 0.5);
   const secApexY = 12.2;
   const secRightX = Math.min(29.5, 27.5 + gap * 0.4);
 
-  // Linea di base del campo base
   const baseLeftX = Math.max(2.5, Math.min(12, 3.5 + inset));
   const baseRightX = Math.min(29.5, Math.max(20, 28.5 - inset));
   const baseY = 25.2;
@@ -17555,7 +17863,6 @@ export default function Logo({
     </svg>
   );
 }
-
 
 === src/components/Obiettivi.jsx ===
 import { formatCurrency } from "../utils/financeUtils";
@@ -19282,7 +19589,7 @@ import { formatCurrency,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
-  countsInBudget,
+  computeMonthlyBudgetStatus,
   getLinkedRefundsMap,
   getNetExpenseAmount,
 } from "../utils/financeUtils";
@@ -19431,23 +19738,14 @@ export default function Parita({ transactions = [], settings = null }) {
 
   // Calcolo dei 5 valori dell'app
   const computedMetrics = useMemo(() => {
-    // 1. Spese di vita di novembre 2026 (year = 2026, monthIdx = 10)
-    const nov2026BudgetTxs = transactions.filter((t) => {
-      if (isInternalTransfer(t)) return false;
-      if (t.vacationId) return false;
-      if (!countsInBudget(t)) return false;
-      const d = getTransactionDate(t);
-      return d.getFullYear() === 2026 && d.getMonth() === 10;
-    });
-    const speseNov2026 =
-      Math.round(
-        (nov2026BudgetTxs.reduce(
-          (sum, t) => sum + getNetExpenseAmount(t, refundsMap),
-          0
-        ) +
-          Number.EPSILON) *
-          100
-      ) / 100;
+    // 1. Spese di vita di novembre 2026 (year = 2026, monthIdx = 10) — fonte unica di verità
+    const speseNov2026 = computeMonthlyBudgetStatus(
+      transactions,
+      settings,
+      null,
+      2026,
+      10
+    ).spent;
 
     // 5. Rinnovi da riservare di novembre 2026
     const nov2026AllExpenses = transactions.filter((t) => {
@@ -21012,20 +21310,23 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
 
   const saveSettings = async () => {
     try {
+      // Il budget mensile è gestito esclusivamente in Parametri dell'App -> Budget (app_params).
+      // Non sovrascriviamo eventuali campi legacy su settings/shared.
+      const { monthlyBudget: _deprecatedBudget, ...restSettings } = settings || {};
       const payload = {
-        ...settings,
-        monthlyBudget: settings.monthlyBudget === '' || settings.monthlyBudget === null || settings.monthlyBudget === undefined ? null : Number(settings.monthlyBudget),
+        ...restSettings,
         accounts:
           Array.isArray(settings.accounts) && settings.accounts.length > 0
             ? settings.accounts
             : DEFAULT_ACCOUNTS,
-        creato_da: activeUser?.uid || userId, autore_nome: getAuthorName(activeUser),
+        creato_da: activeUser?.uid || userId,
+        autore_nome: getAuthorName(activeUser),
         updatedAt: Timestamp.now(),
       };
-      await setDoc(userConfigDoc(db, "settings", activeUser?.uid || userId, "shared"), payload);
-      setSettings(payload);
+      await setDoc(userConfigDoc(db, "settings", activeUser?.uid || userId, "shared"), payload, { merge: true });
+      setSettings((prev) => ({ ...prev, ...payload }));
       toast.success("Impostazioni salvate!", {
-        description: "Budget e conti sono aggiornati in tutta l'app.",
+        description: "Conti e preferenze aggiornati in tutta l'app.",
       });
     } catch (e) {
       toast.error("Errore nel salvataggio");
@@ -21216,30 +21517,8 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
 
       <ImpostazioniParametri user={activeUser} />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* BUDGET MENSILE UNICO */}
-        <Card className="border-none shadow-xl rounded-[2.5rem]">
-          <CardHeader className="flex flex-row items-center gap-3 pb-2">
-            <div className="p-2 bg-blue-50 text-blue-600 rounded-xl"><Target size={20} /></div>
-            <CardTitle className="text-lg">Budget Mensile</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2">
-              <Label className="text-[10px] font-black uppercase text-slate-400">
-                Limite unico di spesa mensile (€) — mese di calendario
-              </Label>
-              <Input 
-                type="number" 
-                value={settings.monthlyBudget ?? ''} 
-                onChange={(e) => setSettings({ ...settings, monthlyBudget: e.target.value === '' ? '' : parseFloat(e.target.value) })}
-                className="rounded-2xl border-slate-100 h-14 text-xl font-black"
-              />
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* ELENCO CONTI MODIFICABILE */}
-        <Card className="border-none shadow-xl rounded-[2.5rem]">
+      {/* ELENCO CONTI MODIFICABILE (il Budget Mensile è gestito solo in Parametri dell'App -> Budget) */}
+      <Card className="border-none shadow-xl rounded-[2.5rem]">
           <CardHeader className="flex flex-row items-center gap-3 pb-2">
             <div className="p-2 bg-emerald-50 text-emerald-600 rounded-xl"><Wallet size={20} /></div>
             <CardTitle className="text-lg">Conti</CardTitle>
@@ -21277,11 +21556,10 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
               </Button>
             </div>
             <p className="text-[10px] text-slate-400 font-medium">
-              Dopo aver aggiunto o rimosso un conto, clicca "Salva" in alto.
+              Dopo aver aggiunto o rimosso un conto, clicca "Salva" in alto. Il budget mensile è gestito in "Parametri dell'App → Budget".
             </p>
           </CardContent>
         </Card>
-      </div>
 
       {/* BACKUP: ESPORTA TUTTO & IMPORTA JSON (STEP 16) */}
       <Card className="border-none shadow-xl rounded-[2.5rem] bg-white">
@@ -21633,6 +21911,7 @@ import { formatCurrency,
   getNetExpenseAmount,
 } from "../utils/financeUtils";
 import { areDescriptionsSimilar } from "../utils/duplicateUtils";
+import { computeMonthlyBudgetStatus, getBudgetMonthForDate } from "../utils/financeUtils";
 import {
   createInitialPiano,
   computePianoProjection,
@@ -21778,15 +22057,16 @@ export default function Stato({ transactions = [], settings = null, appParams: p
     [piano, latestDepositSnapshot, appParams]
   );
 
-  // Speso mese corrente + Prospettiva + Prossimi rinnovi
+  // Speso mese corrente + Prospettiva + Prossimi rinnovi (fonte unica `computeMonthlyBudgetStatus`)
   const monthSummary = useMemo(() => {
-    const budgetTxs = transactions.filter((t) => {
-      if (isInternalTransfer(t)) return false;
-      if (t.vacationId) return false;
-      if (!countsInBudget(t)) return false;
-      const d = getTransactionDate(t);
-      return d.getFullYear() === currentYear && d.getMonth() === currentMonthIdx;
-    });
+    const activePeriod = getBudgetMonthForDate(oggi, transactions, appParams);
+    const currentStatus = computeMonthlyBudgetStatus(
+      transactions,
+      settings,
+      appParams,
+      activePeriod.year,
+      activePeriod.monthIdx
+    );
 
     const allMonthExpenses = transactions.filter((t) => {
       if (isInternalTransfer(t)) return false;
@@ -21795,12 +22075,7 @@ export default function Stato({ transactions = [], settings = null, appParams: p
       return d.getFullYear() === currentYear && d.getMonth() === currentMonthIdx;
     });
 
-    const speseRegistrate =
-      Math.round(
-        (budgetTxs.reduce((sum, t) => sum + getNetExpenseAmount(t, refundsMap), 0) +
-          Number.EPSILON) *
-          100
-      ) / 100;
+    const speseRegistrate = currentStatus.spent;
 
     const pendingRenewals = subscriptions
       .filter((sub) => {
@@ -21835,6 +22110,7 @@ export default function Stato({ transactions = [], settings = null, appParams: p
     }
 
     return {
+      periodLabel: currentStatus.period?.label || "",
       speseRegistrate,
       residuo,
       rinnoviDaRiservare,
@@ -21874,8 +22150,9 @@ export default function Stato({ transactions = [], settings = null, appParams: p
       `STATO ${String(brand?.appName || "Basecamp").toUpperCase()} — ${oggi.toLocaleDateString("it-IT")} (${currentMonthLabel})`,
       `============================================================`,
       ``,
-      `1. BUDGET MESE CORRENTE (${currentMonthLabel})`,
-      `- Speso di vita (netto rimborsi): ${formatEuro(monthSummary.speseRegistrate)} / ${formatEuro(monthlyBudget)}`,
+      `1. BUDGET MESE CORRENTE (${currentMonthLabel} — ${monthSummary.periodLabel})`,
+      `- Speso di vita contro budget (senza extra): ${formatEuro(monthSummary.speseRegistrate)} / ${formatEuro(monthlyBudget)}`,
+      `- Totale extra budget del mese: ${formatEuro(computeMonthlyBudgetStatus(transactions, settings, appParams, currentYear, currentMonthIdx).extraBudgetSpent)}`,
       `- Budget residuo: ${formatEuro(monthSummary.residuo)}`,
       `- Rinnovi da riservare: ${formatEuro(monthSummary.rinnoviDaRiservare)} (${monthSummary.pendingRenewals.length} voci)`,
       `- Dopo riserva rinnovi: ${formatEuro(monthSummary.dopoRiserva)}`,
@@ -22125,10 +22402,12 @@ export default function TransactionHistory({ transactions, settings }) {
         const matchesVacation =
           filterVacation === "all" || t.vacationId === filterVacation;
         const matchesConto = filterConto === "all" || conto === filterConto;
+        const isExtra = isExtraBudget(t);
         const matchesBudget =
           filterBudget === "all" ||
           (filterBudget === "in_budget" && inBudget) ||
-          (filterBudget === "out_budget" && tipo === "uscita" && !inBudget);
+          (filterBudget === "extra_budget" && tipo === "uscita" && isExtra) ||
+          (filterBudget === "out_budget" && tipo === "uscita" && !isExtra && !inBudget);
         const matchesBusta = filterBusta === "all" || busta === filterBusta;
 
         let matchesDate = true;
@@ -22391,6 +22670,9 @@ export default function TransactionHistory({ transactions, settings }) {
               <SelectItem value="in_budget" className="text-xs font-bold">
                 Solo nel budget
               </SelectItem>
+              <SelectItem value="extra_budget" className="text-xs font-bold">
+                Solo Extra budget
+              </SelectItem>
               <SelectItem value="out_budget" className="text-xs font-bold">
                 Solo fuori budget
               </SelectItem>
@@ -22493,6 +22775,7 @@ export default function TransactionHistory({ transactions, settings }) {
           <TableBody>
             {filteredTransactions.map((t) => {
               const tipo = getTransactionTipo(t);
+              const isExtra = isExtraBudget(t);
               const inBudget = getContaNelBudget(t);
               const refundedAmount = refundsMap.get(t.id) || 0;
               const netAmount =
@@ -22537,8 +22820,13 @@ export default function TransactionHistory({ transactions, settings }) {
                           title="Spesa Vacanza"
                         />
                       )}
-                      {tipo === "uscita" && !inBudget && (
-                        <Badge className="text-[8px] font-black uppercase bg-amber-100 text-amber-800 hover:bg-amber-100 border-none px-1.5 py-0.5 rounded-md">
+                      {tipo === "uscita" && isExtra && (
+                        <Badge className="text-xs font-black uppercase bg-indigo-100 text-indigo-800 hover:bg-indigo-100 border-none px-2 py-0.5 rounded-md">
+                          Extra budget
+                        </Badge>
+                      )}
+                      {tipo === "uscita" && !isExtra && !inBudget && (
+                        <Badge className="text-xs font-black uppercase bg-amber-100 text-amber-800 hover:bg-amber-100 border-none px-2 py-0.5 rounded-md">
                           Fuori budget
                         </Badge>
                       )}
@@ -22758,6 +23046,7 @@ export default function TransactionList({ transactions, allTransactions }) {
                 const config = categoryConfig[t.category] || categoryConfig.casa;
                 const Icon = config.icon;
                 const tipo = getTransactionTipo(t);
+                const isExtra = isExtraBudget(t);
                 const inBudget = getContaNelBudget(t);
                 const amount =
                   tipo === 'uscita' ? getNetExpenseAmount(t, refundsMap) : Number(t.amount || 0);
@@ -22771,8 +23060,13 @@ export default function TransactionList({ transactions, allTransactions }) {
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <p className="font-semibold text-sm text-slate-900">{t.label}</p>
-                          {tipo === 'uscita' && !inBudget && (
-                            <Badge className="text-[8px] font-black uppercase bg-amber-100 text-amber-800 border-none px-1.5 py-0">
+                          {tipo === 'uscita' && isExtra && (
+                            <Badge data-testid={`tx-badge-extra-${t.id}`} className="text-xs font-black uppercase bg-indigo-100 text-indigo-800 border-none px-2 py-0.5">
+                              Extra budget
+                            </Badge>
+                          )}
+                          {tipo === 'uscita' && !isExtra && !inBudget && (
+                            <Badge className="text-xs font-black uppercase bg-amber-100 text-amber-800 border-none px-2 py-0.5">
                               Fuori budget
                             </Badge>
                           )}
@@ -22898,11 +23192,11 @@ export default function Trofei({ transactions, settings }) {
 
   const getTierBadge = (tier) => {
     switch (tier) {
-      case 'bronze': return <Badge className="bg-amber-700 text-white font-black text-[9px]">BRONZO</Badge>;
-      case 'silver': return <Badge className="bg-slate-400 text-slate-900 font-black text-[9px]">ARGENTO</Badge>;
-      case 'gold': return <Badge className="bg-yellow-500 text-slate-900 font-black text-[9px]">ORO</Badge>;
-      case 'diamond': return <Badge className="bg-cyan-500 text-slate-900 font-black text-[9px]">DIAMANTE</Badge>;
-      case 'secret': return <Badge className="bg-purple-600 text-white font-black text-[9px]">EASTER EGG</Badge>;
+      case 'bronze': return <Badge className="bc-trofeo-bronze font-black text-[9px]">BRONZO</Badge>;
+      case 'silver': return <Badge className="bc-trofeo-silver font-black text-[9px]">ARGENTO</Badge>;
+      case 'gold': return <Badge className="bc-trofeo-gold font-black text-[9px]">ORO</Badge>;
+      case 'diamond': return <Badge className="bc-trofeo-diamond font-black text-[9px]">DIAMANTE</Badge>;
+      case 'secret': return <Badge className="bc-trofeo-legend font-black text-[9px]">EASTER EGG</Badge>;
       default: return null;
     }
   };
@@ -23033,8 +23327,22 @@ const PAYMENT_SOURCES = [
   'Deposito o BBVA',
   'BBVA',
   'Budget mensile',
-  '13esima',
 ];
+
+function normalizePaymentSource(rawSource) {
+  const s = String(rawSource || '').trim();
+  if (!s) return 'Budget mensile';
+  const lower = s.toLowerCase();
+  if (
+    lower.includes('13esima') ||
+    lower.includes('14esima') ||
+    lower.includes('tredicesima') ||
+    lower.includes('quattordicesima')
+  ) {
+    return 'Deposito';
+  }
+  return s;
+}
 
 const TRIP_STATUSES = [
   'Idea',
@@ -23067,10 +23375,10 @@ const INITIAL_SEED_TRIPS = [
     costoStimato: 400,
     costoTetto: null,
     accontoPagato: 0,
-    siPagaDa: '13esima',
+    siPagaDa: 'Deposito',
     stato: 'Forse',
     meseProiezione: '',
-    note: 'Da coprire con la quota regali/sfizi della 13esima.',
+    note: 'Coperto dal conto deposito.',
     linkedVacationId: '',
     allegati: [],
   },
@@ -23161,18 +23469,18 @@ function formatUploadDate(iso) {
 function getStatusBadgeClass(stato) {
   switch (stato) {
     case 'Fatto':
-      return 'bg-emerald-100 text-emerald-800';
+      return 'bc-trip-fatto';
     case 'Prenotato':
-      return 'bg-blue-100 text-blue-800';
+      return 'bc-trip-prenotato';
     case 'Pianificato':
-      return 'bg-indigo-100 text-indigo-800';
+      return 'bc-trip-pianificato';
     case 'Obiettivo':
-      return 'bg-violet-100 text-violet-800';
+      return 'bc-trip-obiettivo';
     case 'Forse':
-      return 'bg-amber-100 text-amber-800';
+      return 'bc-trip-forse';
     case 'Idea':
     default:
-      return 'bg-slate-100 text-slate-600';
+      return 'bc-trip-idea';
   }
 }
 
@@ -23460,7 +23768,16 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
       setVacations(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
     const unsubPlanned = onSnapshot(userQuery(db, "planned_trips", user.uid), (snapshot) => {
-      setPlannedTrips(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setPlannedTrips(
+        snapshot.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            ...data,
+            siPagaDa: normalizePaymentSource(data.siPagaDa),
+          };
+        })
+      );
       setLoadedPlanned(true);
     });
     return () => {
@@ -23565,7 +23882,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
       costoStimato: trip.costoStimato ?? '',
       costoTetto: trip.costoTetto ?? '',
       accontoPagato: trip.accontoPagato ?? '',
-      siPagaDa: trip.siPagaDa || 'Budget mensile',
+      siPagaDa: normalizePaymentSource(trip.siPagaDa),
       stato: trip.stato || 'Idea',
       meseProiezione: trip.meseProiezione || '',
       note: trip.note || '',
@@ -23588,7 +23905,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
       costoStimato: parseFloat(plannedForm.costoStimato) || 0,
       costoTetto: plannedForm.costoTetto !== '' ? parseFloat(plannedForm.costoTetto) || null : null,
       accontoPagato: parseFloat(plannedForm.accontoPagato) || 0,
-      siPagaDa: plannedForm.siPagaDa || 'Budget mensile',
+      siPagaDa: normalizePaymentSource(plannedForm.siPagaDa),
       stato: plannedForm.stato || 'Idea',
       meseProiezione: (plannedForm.meseProiezione || '').trim(),
       note: (plannedForm.note || '').trim(),
@@ -24391,7 +24708,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
             <Button
               id="btn-salva-viaggio"
               type="submit"
-              className="w-full bg-slate-900 hover:bg-slate-800 rounded-xl h-11 font-bold"
+              className="bc-btn-primary w-full bg-slate-900 hover:bg-slate-800 rounded-xl h-11 font-black"
             >
               {editingTrip ? 'Salva Modifiche' : 'Salva Viaggio Pianificato'}
             </Button>
@@ -24799,7 +25116,10 @@ body,
 .basecamp-theme .bg-blue-700,
 .basecamp-theme .bc-btn-primary,
 .basecamp-theme .bc-nav-active,
-[role="dialog"] .bg-blue-600 {
+[role="dialog"] .bg-blue-600,
+[role="dialog"] .bg-blue-700,
+[role="dialog"] .bg-slate-900,
+[role="dialog"] .bc-btn-primary {
   background-color: var(--bc-accent) !important;
   color: var(--bc-accent-fg) !important;
   border-color: var(--bc-accent) !important;
@@ -24807,12 +25127,19 @@ body,
 
 .basecamp-theme .bg-blue-600:hover,
 .basecamp-theme .hover\:bg-blue-700:hover,
-.basecamp-theme .bc-btn-primary:hover {
+.basecamp-theme .bc-btn-primary:hover,
+[role="dialog"] .bg-blue-600:hover,
+[role="dialog"] .bg-blue-700:hover,
+[role="dialog"] .bg-slate-900:hover,
+[role="dialog"] .bc-btn-primary:hover {
   filter: brightness(0.92);
 }
 
 .basecamp-theme .bc-nav-active svg,
-.basecamp-theme .bg-blue-600 svg {
+.basecamp-theme .bg-blue-600 svg,
+[role="dialog"] .bg-blue-600 svg,
+[role="dialog"] .bg-slate-900 svg,
+[role="dialog"] .bc-btn-primary svg {
   color: var(--bc-accent-fg) !important;
 }
 
@@ -24925,6 +25252,8 @@ body,
 
 .basecamp-theme .hover\:bg-slate-50:hover,
 .basecamp-theme .hover\:bg-slate-100:hover,
+.basecamp-theme .hover\:bg-slate-50\/50:hover,
+.basecamp-theme .hover\:bg-slate-50\/60:hover,
 .basecamp-theme .hover\:bg-slate-50\/70:hover,
 .basecamp-theme .hover\:bg-slate-50\/80:hover {
   background-color: var(--bc-surface-2) !important;
@@ -24934,6 +25263,439 @@ body,
   background-color: var(--bc-surface-2) !important;
   color: var(--bc-text) !important;
   border-color: var(--bc-border) !important;
+}
+
+/* ==========================================================================
+   TAG STATO E PRIORITA' SEZIONE IDEE (PASSO 44 — alto contrasto Basecamp)
+   Coerenti col brand: antracite (#0e1116/#1f2630), bianco ghiaccio (#eef4f8),
+   verde aurora (var(--bc-accent) + var(--bc-accent-fg)).
+   ========================================================================== */
+.basecamp-theme .bc-idea-stato-nuova,
+.bc-idea-stato-nuova {
+  background-color: var(--bc-accent) !important;
+  color: var(--bc-accent-fg) !important;
+  border: 1px solid var(--bc-accent) !important;
+}
+
+.basecamp-theme .bc-idea-stato-valutare,
+.bc-idea-stato-valutare {
+  background-color: #d97706 !important;
+  color: #0e1116 !important;
+  border: 1px solid #f59e0b !important;
+}
+
+.basecamp-theme .bc-idea-stato-corso,
+.bc-idea-stato-corso {
+  background-color: #6d28d9 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #8b5cf6 !important;
+}
+
+.basecamp-theme .bc-idea-stato-fatta,
+.bc-idea-stato-fatta {
+  background-color: #065f46 !important;
+  color: #eef4f8 !important;
+  border: 1px solid var(--bc-accent) !important;
+}
+
+.basecamp-theme .bc-idea-stato-scartata,
+.bc-idea-stato-scartata {
+  background-color: #262f3d !important;
+  color: #cbd5e1 !important;
+  border: 1px solid #475569 !important;
+}
+
+.basecamp-theme .bc-idea-priorita-alta,
+.bc-idea-priorita-alta {
+  background-color: #be123c !important;
+  color: #eef4f8 !important;
+  border: 1px solid #fb7185 !important;
+}
+
+.basecamp-theme .bc-idea-priorita-normale,
+.bc-idea-priorita-normale {
+  background-color: var(--bc-surface-2) !important;
+  color: var(--bc-text) !important;
+  border: 1px solid var(--bc-border) !important;
+}
+
+.basecamp-theme .bc-idea-priorita-bassa,
+.bc-idea-priorita-bassa {
+  background-color: var(--bc-surface) !important;
+  color: #cbd5e1 !important;
+  border: 1px solid #334155 !important;
+}
+
+/* ==========================================================================
+   REGISTRO FERIE: CATEGORIE, STATI, HOVER RIGA E AZIONI (PASSO 46)
+   Alto contrasto coerente col brand (antracite, bianco ghiaccio, verde aurora)
+   ========================================================================== */
+.basecamp-theme .bc-ferie-cat-giorni {
+  background-color: #065f46 !important;
+  color: #eef4f8 !important;
+  border: 1px solid var(--bc-accent) !important;
+}
+
+.basecamp-theme .bc-ferie-cat-ore {
+  background-color: #115e59 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #2dd4bf !important;
+}
+
+.basecamp-theme .bc-ferie-cat-exfest {
+  background-color: #1d4ed8 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #60a5fa !important;
+}
+
+.basecamp-theme .bc-ferie-cat-art39 {
+  background-color: #4338ca !important;
+  color: #eef4f8 !important;
+  border: 1px solid #818cf8 !important;
+}
+
+.basecamp-theme .bc-ferie-cat-banca {
+  background-color: #6d28d9 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #a78bfa !important;
+}
+
+.basecamp-theme .bc-ferie-cat-giustificate {
+  background-color: #262f3d !important;
+  color: #eef4f8 !important;
+  border: 1px solid #475569 !important;
+}
+
+.basecamp-theme .bc-ferie-cat-misto {
+  background-color: #7e22ce !important;
+  color: #eef4f8 !important;
+  border: 1px solid #c084fc !important;
+}
+
+.basecamp-theme .bc-ferie-stato-fatto {
+  background-color: rgba(46, 230, 166, 0.16) !important;
+  color: var(--bc-accent) !important;
+  border: 1px solid var(--bc-accent-border) !important;
+}
+
+.basecamp-theme .bc-ferie-stato-pianificato {
+  background-color: rgba(245, 158, 11, 0.18) !important;
+  color: #fcd34d !important;
+  border: 1px solid rgba(245, 158, 11, 0.5) !important;
+}
+
+/* Pulsante azione "Segna fatto" inequivocabile (stile bottone Basecamp) */
+.basecamp-theme .bc-ferie-action-fatto {
+  background-color: var(--bc-accent) !important;
+  color: var(--bc-accent-fg) !important;
+  border: 1.5px solid var(--bc-accent) !important;
+  box-shadow: 0 2px 8px rgba(46, 230, 166, 0.22) !important;
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.1s ease;
+}
+
+.basecamp-theme .bc-ferie-action-fatto:hover {
+  filter: brightness(0.92);
+}
+
+.basecamp-theme .bc-ferie-action-fatto svg {
+  color: var(--bc-accent-fg) !important;
+}
+
+/* Hover riga tabella Registro Ferie: superficie scura elevata + testo e icone sempre leggibili */
+.basecamp-theme .bc-ferie-row {
+  background-color: var(--bc-surface) !important;
+  transition: background-color 0.15s ease;
+}
+
+.basecamp-theme .bc-ferie-row:hover {
+  background-color: var(--bc-surface-2) !important;
+}
+
+.basecamp-theme .bc-ferie-row:hover .text-slate-600,
+.basecamp-theme .bc-ferie-row:hover .text-slate-500 {
+  color: #cbd5e1 !important;
+}
+
+/* Bottoni icona Modifica / Elimina nella riga */
+.basecamp-theme .bc-ferie-icon-btn {
+  color: #cbd5e1 !important;
+  background-color: transparent !important;
+  border: 1px solid transparent !important;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.basecamp-theme .bc-ferie-row:hover .bc-ferie-icon-btn {
+  color: var(--bc-text) !important;
+  background-color: rgba(238, 244, 248, 0.08) !important;
+  border-color: var(--bc-border) !important;
+}
+
+.basecamp-theme .bc-ferie-icon-edit:hover {
+  color: var(--bc-accent) !important;
+  background-color: var(--bc-accent-soft) !important;
+  border-color: var(--bc-accent-border) !important;
+}
+
+.basecamp-theme .bc-ferie-icon-delete:hover {
+  color: #f87171 !important;
+  background-color: rgba(248, 113, 113, 0.16) !important;
+  border-color: rgba(248, 113, 113, 0.45) !important;
+}
+
+/* ==========================================================================
+   SISTEMA GLOBALE TAG, PILL & BADGE AD ALTO CONTRASTO (PASSO 48)
+   Copre TUTTE le sezioni (Festività, Ferie, Idee, Viaggi, Soldi, Palestra,
+   Home, Impostazioni, Trofei) eliminando ogni testo chiaro su pill chiara
+   o testo scuro su sfondo scuro. Coerente col brand Basecamp.
+   ========================================================================== */
+
+/* 1. Safety-net globale per tutte le classi Tailwind pastel non coperte prima */
+.basecamp-theme .bg-blue-100,
+.basecamp-theme .bg-blue-50\/80,
+.basecamp-theme .hover\:bg-blue-100:hover,
+[role="dialog"] .bg-blue-100 {
+  background-color: #1e3a5f !important;
+  color: #eef4f8 !important;
+  border-color: #3b82f6 !important;
+}
+
+.basecamp-theme .bg-indigo-100,
+.basecamp-theme .bg-indigo-50\/40,
+.basecamp-theme .hover\:bg-indigo-100:hover,
+[role="dialog"] .bg-indigo-100,
+[role="dialog"] .bg-indigo-50\/40 {
+  background-color: #312e81 !important;
+  color: #eef4f8 !important;
+  border-color: #6366f1 !important;
+}
+
+.basecamp-theme .text-indigo-800,
+.basecamp-theme .text-indigo-900,
+[role="dialog"] .text-indigo-800 {
+  color: #e0e7ff !important;
+}
+
+.basecamp-theme .bg-violet-100,
+.basecamp-theme .bg-purple-100,
+[role="dialog"] .bg-violet-100 {
+  background-color: #4c1d95 !important;
+  color: #eef4f8 !important;
+  border-color: #8b5cf6 !important;
+}
+
+.basecamp-theme .text-violet-700,
+.basecamp-theme .text-violet-800,
+.basecamp-theme .text-purple-800 {
+  color: #ede9fe !important;
+}
+
+.basecamp-theme .bg-sky-100,
+.basecamp-theme .bg-teal-100 {
+  background-color: #115e59 !important;
+  color: #eef4f8 !important;
+  border-color: #2dd4bf !important;
+}
+
+.basecamp-theme .bg-pink-50,
+.basecamp-theme .bg-pink-50\/50,
+.basecamp-theme .bg-pink-100,
+.basecamp-theme .bg-pink-200,
+.basecamp-theme .hover\:bg-pink-200:hover {
+  background-color: #831843 !important;
+  color: #fdf2f8 !important;
+  border-color: #f472b6 !important;
+}
+
+.basecamp-theme .text-pink-700,
+.basecamp-theme .text-pink-800,
+.basecamp-theme .text-pink-900 {
+  color: #fbcfe8 !important;
+}
+
+.basecamp-theme .bg-orange-50 {
+  background-color: rgba(249, 115, 22, 0.16) !important;
+  color: #fed7aa !important;
+}
+
+.basecamp-theme .bg-amber-50\/30,
+.basecamp-theme .bg-amber-200,
+.basecamp-theme .hover\:bg-amber-200:hover,
+[role="dialog"] .bg-amber-200 {
+  background-color: rgba(217, 119, 6, 0.28) !important;
+  color: #fde68a !important;
+  border-color: rgba(245, 158, 11, 0.55) !important;
+}
+
+.basecamp-theme .bg-amber-500,
+[role="dialog"] .bg-amber-500 {
+  background-color: #d97706 !important;
+  color: #0e1116 !important;
+}
+
+.basecamp-theme .bg-emerald-50\/40,
+.basecamp-theme .bg-emerald-200,
+.basecamp-theme .bg-emerald-200\/50 {
+  background-color: var(--bc-accent-soft) !important;
+  color: var(--bc-text) !important;
+  border-color: var(--bc-accent-border) !important;
+}
+
+.basecamp-theme .bg-slate-50\/50 {
+  background-color: var(--bc-surface-2) !important;
+  color: var(--bc-text) !important;
+}
+
+.basecamp-theme .text-yellow-800 {
+  color: #fde68a !important;
+}
+
+/* 2. Festività, Chiusure e Semi-festivi (Ferie.jsx) */
+.basecamp-theme .bc-holiday-nazionale {
+  background-color: #065f46 !important;
+  color: #eef4f8 !important;
+  border: 1px solid var(--bc-accent) !important;
+}
+
+.basecamp-theme .bc-holiday-chiusura {
+  background-color: #d97706 !important;
+  color: #0e1116 !important;
+  border: 1px solid #f59e0b !important;
+}
+
+.basecamp-theme .bc-holiday-semifestivo {
+  background-color: #1d4ed8 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #60a5fa !important;
+}
+
+.basecamp-theme .bc-holiday-locale {
+  background-color: #4338ca !important;
+  color: #eef4f8 !important;
+  border: 1px solid #818cf8 !important;
+}
+
+/* 3. Stati Viaggi Pianificati (Vacanze.jsx) */
+.basecamp-theme .bc-trip-fatto {
+  background-color: #065f46 !important;
+  color: #eef4f8 !important;
+  border: 1px solid var(--bc-accent) !important;
+}
+
+.basecamp-theme .bc-trip-prenotato {
+  background-color: var(--bc-accent) !important;
+  color: var(--bc-accent-fg) !important;
+  border: 1px solid var(--bc-accent) !important;
+}
+
+.basecamp-theme .bc-trip-pianificato {
+  background-color: #1d4ed8 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #60a5fa !important;
+}
+
+.basecamp-theme .bc-trip-obiettivo {
+  background-color: #6d28d9 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #a78bfa !important;
+}
+
+.basecamp-theme .bc-trip-forse {
+  background-color: #d97706 !important;
+  color: #0e1116 !important;
+  border: 1px solid #f59e0b !important;
+}
+
+.basecamp-theme .bc-trip-idea {
+  background-color: #262f3d !important;
+  color: #eef4f8 !important;
+  border: 1px solid #475569 !important;
+}
+
+/* 4. Vista Anno Ferie — Legenda e Celle Calendario (FerieAnno.jsx) */
+.basecamp-theme .bc-anno-festivita {
+  background-color: #9d174d !important;
+  color: #eef4f8 !important;
+  border: 1px solid #f472b6 !important;
+}
+
+.basecamp-theme .bc-anno-semifestivo {
+  background-color: #831843 !important;
+  color: #fbcfe8 !important;
+  border: 1px solid #ec4899 !important;
+}
+
+.basecamp-theme .bc-anno-ponte {
+  background-color: #0369a1 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #38bdf8 !important;
+}
+
+.basecamp-theme .bc-anno-fatto {
+  background-color: var(--bc-accent) !important;
+  color: var(--bc-accent-fg) !important;
+  border: 1px solid var(--bc-accent) !important;
+}
+
+.basecamp-theme .bc-anno-pianificato {
+  background-color: #3730a3 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #818cf8 !important;
+}
+
+.basecamp-theme .bc-anno-misto {
+  background-color: #7e22ce !important;
+  color: #eef4f8 !important;
+  border: 1px solid #c084fc !important;
+}
+
+.basecamp-theme .bc-anno-venerdi {
+  background-color: #ca8a04 !important;
+  color: #0e1116 !important;
+  border: 1px solid #facc15 !important;
+}
+
+.basecamp-theme .bc-anno-preferie {
+  background-color: #065f46 !important;
+  color: #eef4f8 !important;
+  border: 1px solid var(--bc-accent) !important;
+}
+
+.basecamp-theme .bc-anno-giustificata {
+  background-color: #9a3412 !important;
+  color: #eef4f8 !important;
+  border: 1px solid #fb923c !important;
+}
+
+/* 5. Trofei — Badge gradi (Trofei.jsx) */
+.basecamp-theme .bc-trofeo-bronze {
+  background-color: #92400e !important;
+  color: #eef4f8 !important;
+  border: 1px solid #f59e0b !important;
+}
+
+.basecamp-theme .bc-trofeo-silver {
+  background-color: #cbd5e1 !important;
+  color: #0e1116 !important;
+  border: 1px solid #eef4f8 !important;
+}
+
+.basecamp-theme .bc-trofeo-gold {
+  background-color: #eab308 !important;
+  color: #0e1116 !important;
+  border: 1px solid #fef08a !important;
+}
+
+.basecamp-theme .bc-trofeo-diamond {
+  background-color: #22d3ee !important;
+  color: #071a14 !important;
+  border: 1px solid #a5f3fc !important;
+}
+
+.basecamp-theme .bc-trofeo-legend {
+  background-color: #7e22ce !important;
+  color: #eef4f8 !important;
+  border: 1px solid #c084fc !important;
 }
 
 
@@ -24963,7 +25725,8 @@ createRoot(document.getElementById('root')).render(
 import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore";
 import { userQuery, userConfigDoc, userCheckinDocId } from "./userScope";
 import { getAuthorName, resolveAuthorDisplay } from "./authUser";
-import { createDefaultYearData, FERIE_CATEGORIES_META } from "./ferieUtils";
+import { createDefaultYearData, mergeHolidaysWithDefaults, FERIE_CATEGORIES_META } from "./ferieUtils";
+import { mergeBancaOreDocWithDefaults } from "./bancaOreUtils";
 
 export function hasParamValue(val) {
   if (val === "" || val === null || val === undefined) return false;
@@ -25479,9 +26242,10 @@ export function buildFerieConfigFromAppParams(baseFerieConfig, appParams) {
         }
       : baseYear.dotazioni || {};
 
-    const festivita = Array.isArray(appParams.orario?.festivitaPerAnno?.[yr])
+    const rawFestivita = Array.isArray(appParams.orario?.festivitaPerAnno?.[yr])
       ? appParams.orario.festivitaPerAnno[yr]
       : baseYear.festivita || [];
+    const festivita = mergeHolidaysWithDefaults(rawFestivita, yr);
 
     anni[yr] = { dotazioni, festivita };
   });
@@ -25515,12 +26279,13 @@ export function buildFerieConfigFromAppParams(baseFerieConfig, appParams) {
  * Fonde `ferie_banca_ore/main` (accrediti) con l'ancora e l'ordine scalo di `appParams`.
  */
 export function buildBancaOreDocFromAppParams(baseBancaOreDoc, appParams) {
-  if (!appParams?.bancaOre) return baseBancaOreDoc;
+  const normalizedBase = mergeBancaOreDocWithDefaults(baseBancaOreDoc);
+  if (!appParams?.bancaOre) return normalizedBase;
   const bo = appParams.bancaOre;
   const rawOre = bo.ancoraOre?.valore;
   const rawData = bo.ancoraOre?.decorrenza || "";
   return {
-    ...(baseBancaOreDoc || {}),
+    ...normalizedBase,
     ancora: {
       ore: hasParamValue(rawOre) ? Number(rawOre) : null,
       data: rawData,
@@ -25949,6 +26714,7 @@ export function createInitialAppParams() {
   return {
     schemaVersion: 1,
     stipendio: {
+      dateAccredito: {},
       stipendioNetto: {
         valore: 2000,
         unita: "EUR",
@@ -26714,6 +27480,8 @@ export function formatAppParamsPlainText(rawParams) {
   return lines.join("\n");
 }
 
+
+
 === src/utils/authUser.jsx ===
 function formatDisplayName(raw) {
   const s = String(raw || "").trim();
@@ -27187,6 +27955,27 @@ export function createInitialBancaOreDoc() {
   };
 }
 
+
+/**
+ * Unica funzione centrale per normalizzare il documento `ferie_banca_ore`
+ * (garantisce che `ancora` e `accrediti` siano sempre coerenti tra Home e Ferie).
+ */
+export function mergeBancaOreDocWithDefaults(rawDoc) {
+  const defaults = createInitialBancaOreDoc();
+  if (!rawDoc || typeof rawDoc !== "object") return defaults;
+  return {
+    ...defaults,
+    ...rawDoc,
+    ancora: {
+      ...defaults.ancora,
+      ...(rawDoc.ancora || {}),
+    },
+    accrediti: Array.isArray(rawDoc.accrediti)
+      ? rawDoc.accrediti
+      : defaults.accrediti,
+  };
+}
+
 function round2(n) {
   return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
 }
@@ -27381,18 +28170,19 @@ export function computeBancaOreState(bancaOreDoc, registroRecords = []) {
 }
 
 
+
+
 === src/utils/brandUtils.js ===
 import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore";
 import { userConfigDoc } from "./userScope";
 import { getAuthorName, resolveAuthorDisplay } from "./authUser";
+import { getLogoGeometry, DEFAULT_LOGO_STROKE_WIDTH } from "../components/Logo";
 
-const BRAND_CACHE_KEY = "basecamp_brand_cache_v1";
+const BRAND_CACHE_KEY = "basecamp_brand_cache_v2";
 
-export const MAIN_ICON_VARIANTS = [
-  { id: "mountain", label: "Montagna (Basecamp)" },
-  { id: "compass", label: "Bussola" },
-  { id: "tent", label: "Tenda" },
-  { id: "flag", label: "Bandiera vetta" },
+export const LOGO_VARIANTS = [
+  { id: "peak", label: "Solo picco (senza quadrato)" },
+  { id: "square", label: "Picco nel quadrato arrotondato" },
 ];
 
 export const SECTION_ICON_VARIANTS = {
@@ -27446,14 +28236,25 @@ export const SECTION_ICON_VARIANTS = {
   },
 };
 
+export function normalizeLogoVariant(raw) {
+  if (raw === "square" || raw === "mountain_square") return "square";
+  return "peak";
+}
+
 export function createInitialBrand() {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     appName: "Basecamp",
     bgColor: "#0e1116",
     textColor: "#eef4f8",
     accentColor: "#2ee6a6",
-    mainIcon: "mountain",
+    logoVariant: "peak",
+    mainIcon: "peak",
+    logoStrokeWidth: DEFAULT_LOGO_STROKE_WIDTH,
+    logoPeakGap: 0,
+    logoBaseInset: 0,
+    rasterLogoUrl: "",
+    rasterLogoPath: "",
     sectionNames: {
       soldi: "Soldi",
       ferie: "Ferie",
@@ -27477,6 +28278,7 @@ export function createInitialBrand() {
 export function mergeBrandWithDefaults(saved) {
   const def = createInitialBrand();
   if (!saved || typeof saved !== "object") return def;
+  const resolvedVariant = normalizeLogoVariant(saved.logoVariant || saved.mainIcon);
   return {
     ...def,
     ...saved,
@@ -27484,7 +28286,22 @@ export function mergeBrandWithDefaults(saved) {
     bgColor: saved.bgColor || def.bgColor,
     textColor: saved.textColor || def.textColor,
     accentColor: saved.accentColor || def.accentColor,
-    mainIcon: saved.mainIcon || def.mainIcon,
+    logoVariant: resolvedVariant,
+    mainIcon: resolvedVariant,
+    logoStrokeWidth:
+      saved.logoStrokeWidth !== undefined && saved.logoStrokeWidth !== null
+        ? Number(saved.logoStrokeWidth) || DEFAULT_LOGO_STROKE_WIDTH
+        : DEFAULT_LOGO_STROKE_WIDTH,
+    logoPeakGap:
+      saved.logoPeakGap !== undefined && saved.logoPeakGap !== null
+        ? Number(saved.logoPeakGap) || 0
+        : 0,
+    logoBaseInset:
+      saved.logoBaseInset !== undefined && saved.logoBaseInset !== null
+        ? Number(saved.logoBaseInset) || 0
+        : 0,
+    rasterLogoUrl: typeof saved.rasterLogoUrl === "string" ? saved.rasterLogoUrl : "",
+    rasterLogoPath: typeof saved.rasterLogoPath === "string" ? saved.rasterLogoPath : "",
     sectionNames: {
       ...def.sectionNames,
       ...(saved.sectionNames || {}),
@@ -27611,19 +28428,20 @@ export function buildFaviconSvgString(brand) {
   const b = mergeBrandWithDefaults(brand);
   const bg = b.bgColor;
   const accent = b.accentColor;
+  const isSquared = b.logoVariant === "square";
+  const geom = getLogoGeometry({
+    strokeWidth: b.logoStrokeWidth,
+    peakGap: b.logoPeakGap,
+    baseInset: b.logoBaseInset,
+  });
 
-  let inner = "";
-  if (b.mainIcon === "compass") {
-    inner = `<circle cx="16" cy="16" r="8" fill="none" stroke="${accent}" stroke-width="2.2"/><path d="M13 19l2-5 5-2-2 5-5 2z" fill="${accent}"/>`;
-  } else if (b.mainIcon === "tent") {
-    inner = `<path d="M6 24L16 8l10 16H6z" fill="none" stroke="${accent}" stroke-width="2.4" stroke-linejoin="round"/><path d="M13 24l3-6 3 6" fill="none" stroke="${accent}" stroke-width="2" stroke-linejoin="round"/>`;
-  } else if (b.mainIcon === "flag") {
-    inner = `<path d="M11 25V7" stroke="${accent}" stroke-width="2.4" stroke-linecap="round"/><path d="M11 8l12 4.5L11 17" fill="none" stroke="${accent}" stroke-width="2.4" stroke-linejoin="round"/>`;
-  } else {
-    inner = `<path d="M6.5 23L16 9l9.5 14" fill="none" stroke="${accent}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
-  }
+  const squareRect = isSquared
+    ? `<rect x="1.5" y="1.5" width="29" height="29" rx="7.5" fill="${bg}" stroke="${accent}" stroke-width="2"/>`
+    : "";
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="1.5" y="1.5" width="29" height="29" rx="7" fill="${bg}" stroke="${accent}" stroke-width="2"/>${inner}</svg>`;
+  const groupTransform = isSquared ? ` transform="translate(3.2, 3.2) scale(0.8)"` : "";
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">${squareRect}<g${groupTransform} stroke="${accent}" stroke-width="${geom.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"><path d="${geom.mainPeakPath}"/><path d="${geom.secondaryPeakPath}"/><path d="${geom.baseLinePath}"/></g></svg>`;
 }
 
 export function applyBrandToDocument(rawBrand) {
@@ -27667,16 +28485,45 @@ export function applyBrandToDocument(rawBrand) {
   root.dataset.basecampTheme = isLightBg ? "light" : "dark";
   document.title = b.appName;
 
-  const svgStr = buildFaviconSvgString(b);
-  const dataUrl = `data:image/svg+xml,${encodeURIComponent(svgStr)}`;
+  let metaTheme = document.querySelector("meta[name='theme-color']");
+  if (!metaTheme) {
+    metaTheme = document.createElement("meta");
+    metaTheme.setAttribute("name", "theme-color");
+    document.head.appendChild(metaTheme);
+  }
+  metaTheme.setAttribute("content", b.bgColor);
+
+  let appleTitle = document.querySelector("meta[name='apple-mobile-web-app-title']");
+  if (appleTitle) {
+    appleTitle.setAttribute("content", b.appName);
+  }
+
   let link = document.querySelector("link[rel='icon']");
   if (!link) {
     link = document.createElement("link");
     link.rel = "icon";
     document.head.appendChild(link);
   }
-  link.type = "image/svg+xml";
-  link.href = dataUrl;
+  if (b.rasterLogoUrl && b.rasterLogoUrl.trim()) {
+    link.removeAttribute("type");
+    link.href = b.rasterLogoUrl.trim();
+  } else {
+    const svgStr = buildFaviconSvgString(b);
+    link.type = "image/svg+xml";
+    link.href = `data:image/svg+xml,${encodeURIComponent(svgStr)}`;
+  }
+
+  let appleLink = document.querySelector("link[rel='apple-touch-icon']");
+  if (b.rasterLogoUrl && b.rasterLogoUrl.trim()) {
+    if (!appleLink) {
+      appleLink = document.createElement("link");
+      appleLink.rel = "apple-touch-icon";
+      document.head.appendChild(appleLink);
+    }
+    appleLink.href = b.rasterLogoUrl.trim();
+  } else if (appleLink) {
+    appleLink.remove();
+  }
 }
 
 export function formatBrandHistoryLine(brand, currentUser = null) {
@@ -27709,11 +28556,10 @@ export function formatBrandPlainText(rawBrand, currentUser = null) {
     ...(hist ? [hist] : []),
     `- Nome app: ${b.appName}`,
     `- Colori: sfondo ${b.bgColor} | testo ${b.textColor} | accento ${b.accentColor}`,
-    `- Icona principale: ${b.mainIcon}`,
+    `- Variante logo: ${b.logoVariant === "square" ? "Picco nel quadrato arrotondato" : "Solo picco (senza quadrato)"}`,
     `- Icone sezioni: Soldi=${s.soldi}, Ferie=${s.ferie}, Idee=${s.idee}, Viaggi=${s.viaggi}, Palestra=${s.palestra}, Impostazioni=${s.impostazioni}`,
   ].join("\n");
 }
-
 
 === src/utils/duplicateUtils.jsx ===
 import { getTransactionDate } from "./financeUtils";
@@ -27907,6 +28753,7 @@ export const FERIE_CATEGORIES_META = [
 
 export const HOLIDAY_TYPES = [
   { id: "festivita_nazionale", label: "Festività nazionale" },
+  { id: "festivo_locale", label: "Festivo locale" },
   { id: "chiusura_aziendale", label: "Chiusura aziendale" },
   { id: "semi_festivo", label: "Semi-festivo" },
 ];
@@ -27927,6 +28774,7 @@ export function createDefaultHolidays2026() {
     { id: "h_2026_05_01", data: "2026-05-01", nome: "Festa dei Lavoratori", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2026_06_02", data: "2026-06-02", nome: "Festa della Repubblica", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2026_08_15", data: "2026-08-15", nome: "Ferragosto", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
+    { id: "h_2026_10_04", data: "2026-10-04", nome: "San Francesco d'Assisi (L. 151/2025)", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2026_11_01", data: "2026-11-01", nome: "Tutti i Santi", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2026_11_02", data: "2026-11-02", nome: "Giornata semi-festiva (02/11)", tipo: "semi_festivo", orario: "08:30-12:00", oreEffettive: 3.5, oreScalate: 4 },
     { id: "h_2026_12_08", data: "2026-12-08", nome: "Immacolata Concezione", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
@@ -27947,11 +28795,36 @@ export function createDefaultHolidays2027() {
     { id: "h_2027_05_01", data: "2027-05-01", nome: "Festa dei Lavoratori", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2027_06_02", data: "2027-06-02", nome: "Festa della Repubblica", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2027_08_15", data: "2027-08-15", nome: "Ferragosto", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
+    { id: "h_2027_10_04", data: "2027-10-04", nome: "San Francesco", tipo: "festivo_locale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2027_11_01", data: "2027-11-01", nome: "Tutti i Santi", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2027_12_08", data: "2027-12-08", nome: "Immacolata Concezione", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2027_12_25", data: "2027-12-25", nome: "Natale", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
     { id: "h_2027_12_26", data: "2027-12-26", nome: "Santo Stefano", tipo: "festivita_nazionale", orario: "", oreEffettive: null, oreScalate: null },
   ];
+}
+
+
+export function getDefaultHolidaysForYear(yearStr) {
+  const y = String(yearStr || "");
+  if (y === "2026") return createDefaultHolidays2026();
+  if (y === "2027") return createDefaultHolidays2027();
+  return [];
+}
+
+/**
+ * Unisce le festività salvate per un anno con eventuali festività nazionali di default
+ * mancanti (es. 04/10 San Francesco d'Assisi, L. 151/2025), senza duplicare date già presenti.
+ */
+export function mergeHolidaysWithDefaults(savedList, yearStr) {
+  const base = Array.isArray(savedList) ? savedList : [];
+  const defaults = getDefaultHolidaysForYear(yearStr);
+  if (defaults.length === 0) return base;
+  const existingDates = new Set(base.map((h) => h?.data).filter(Boolean));
+  const missing = defaults.filter((d) => d.data && !existingDates.has(d.data));
+  if (missing.length === 0) return base;
+  return [...base, ...missing].sort((a, b) =>
+    String(a.data || "").localeCompare(String(b.data || ""))
+  );
 }
 
 export function createDefaultYearData(yearStr) {
@@ -28030,6 +28903,8 @@ export function createInitialFerieConfig() {
   };
 }
 
+
+
 === src/utils/FinanceMath.jsx ===
 // src/utils/financeMath.js
 
@@ -28084,63 +28959,6 @@ export function getMonthlyBudget(settings, appParams = null, monthKey = getCurre
   return Number.isFinite(val) && val > 0 ? val : null;
 }
 
-/**
- * Unica funzione condivisa per calcolare stato e percentuale del budget mensile
- * (usata identica in Home, Dashboard Soldi, Riepiloghi e Stato).
- */
-export function computeMonthlyBudgetStatus(
-  transactions = [],
-  settings = null,
-  appParams = null,
-  year = new Date().getFullYear(),
-  monthIdx = new Date().getMonth()
-) {
-  const monthKey = `${year}-${String(monthIdx + 1).padStart(2, "0")}`;
-  const budget = getMonthlyBudget(settings, appParams, monthKey);
-  const refundsMap = getLinkedRefundsMap(transactions);
-
-  const budgetTxs = transactions.filter((t) => {
-    if (isInternalTransfer(t)) return false;
-    if (t.vacationId) return false;
-    if (!countsInBudget(t)) return false;
-    const d = getTransactionDate(t);
-    return d.getFullYear() === year && d.getMonth() === monthIdx;
-  });
-
-  const spent =
-    Math.round(
-      (budgetTxs.reduce((sum, t) => sum + getNetExpenseAmount(t, refundsMap), 0) +
-        Number.EPSILON) *
-        100
-    ) / 100;
-
-  const remaining =
-    budget !== null
-      ? Math.round((budget - spent + Number.EPSILON) * 100) / 100
-      : null;
-
-  const percent =
-    budget !== null && budget > 0
-      ? Math.round((spent / budget) * 100)
-      : null;
-
-  const isOverBudget = budget !== null && spent > budget;
-  const isWarning = percent !== null && percent > 90;
-  const barPercent = percent !== null ? Math.min(percent, 100) : 0;
-
-  return {
-    monthKey,
-    spent,
-    budget,
-    remaining,
-    percent,
-    isOverBudget,
-    isWarning,
-    barPercent,
-    transactions: budgetTxs,
-  };
-}
-
 export function getAccountsList(settings) {
   if (Array.isArray(settings?.accounts) && settings.accounts.length > 0) {
     return settings.accounts;
@@ -28168,9 +28986,19 @@ export function getTransactionTipo(t) {
   return "uscita";
 }
 
+/**
+ * Flag opzionale "Extra budget":
+ * spesa non ricorrente e decisa prima (viaggi, regali, acquisti grossi come scarponi o elettronica).
+ * Non conta nella metrica del budget mensile di spese di vita, ma conta nel totale speso del mese.
+ */
+export function isExtraBudget(t) {
+  return Boolean(t?.extra_budget);
+}
+
 export function getContaNelBudget(t) {
   const tipo = getTransactionTipo(t);
   if (tipo !== "uscita") return false;
+  if (isExtraBudget(t)) return false;
   if (typeof t?.conta_nel_budget === "boolean") return t.conta_nel_budget;
   if (t?.vacationId) return false;
   return true;
@@ -28181,7 +29009,11 @@ export function isInternalTransfer(t) {
 }
 
 export function countsInBudget(t) {
-  return getTransactionTipo(t) === "uscita" && getContaNelBudget(t);
+  return getTransactionTipo(t) === "uscita" && !isExtraBudget(t) && getContaNelBudget(t);
+}
+
+export function countsAsExtraBudget(t) {
+  return getTransactionTipo(t) === "uscita" && isExtraBudget(t);
 }
 
 export function tipoToLegacyType(tipo) {
@@ -28203,6 +29035,277 @@ export function getNetExpenseAmount(t, refundsMap) {
   const gross = Number(t?.amount || 0);
   const refunded = refundsMap?.get(t?.id) || 0;
   return Math.max(0, gross - refunded);
+}
+
+function round2(n) {
+  return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
+}
+
+/**
+ * Unica fonte di verità condivisa (Dashboard, Budget, Check-in, Home, Stato, Parità, Analisi)
+ * per calcolare le spese di vita mensili al NETTO di tutti i rimborsi (sia collegati a una
+ * specifica spesa sia rimborsi generici del mese non collegati), il totale extra budget,
+ * il totale uscite nette del mese, le entrate reali e il bilancio netto del mese.
+ */
+
+function toIsoLocal(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function parseIsoLocal(iso, endOfDay = false) {
+  const [y, m, d] = String(iso).split("-").map(Number);
+  if (endOfDay) return new Date(y, m - 1, d, 23, 59, 59, 999);
+  return new Date(y, m - 1, d, 0, 0, 0, 0);
+}
+
+function formatDayMonth(d) {
+  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/**
+ * Regola di default accredito stipendio:
+ * ultimo giorno del mese, oppure il giovedì precedente se cade di sabato o domenica.
+ */
+export function getDefaultPaydayIso(year, monthIdx) {
+  const lastDay = new Date(year, monthIdx + 1, 0, 12, 0, 0);
+  const dow = lastDay.getDay(); // 0 = Dom, 6 = Sab
+  if (dow === 6) {
+    lastDay.setDate(lastDay.getDate() - 2); // Sabato -> Giovedì
+  } else if (dow === 0) {
+    lastDay.setDate(lastDay.getDate() - 3); // Domenica -> Giovedì
+  }
+  return toIsoLocal(lastDay);
+}
+
+/**
+ * Rileva la data di accredito stipendio per un mese calendario (year, monthIdx):
+ * 1) Configurazione manuale in appParams.stipendio.dateAccredito["YYYY-MM"]
+ * 2) Movimento di entrata dello stipendio rilevato nel mese (escluse 13esima/14esima)
+ * 3) Regola di default (ultimo giorno del mese o giovedì precedente se weekend)
+ */
+export function getPaydayForMonth(year, monthIdx, transactions = [], appParams = null) {
+  const monthKey = `${year}-${String(monthIdx + 1).padStart(2, "0")}`;
+  const configured = appParams?.stipendio?.dateAccredito?.[monthKey];
+  if (configured && /^\d{4}-\d{2}-\d{2}$/.test(String(configured).trim())) {
+    return { iso: String(configured).trim(), source: "config" };
+  }
+
+  // Rilevazione automatica dal movimento di entrata dello stipendio nel mese
+  const salaryTxs = (transactions || []).filter((t) => {
+    if (getTransactionTipo(t) !== "entrata") return false;
+    const d = getTransactionDate(t);
+    if (Number.isNaN(d.getTime()) || d.getFullYear() !== year || d.getMonth() !== monthIdx) {
+      return false;
+    }
+    const cat = String(t.category || "").toLowerCase();
+    const lbl = String(t.label || "").toLowerCase();
+    if (lbl.includes("13esima") || lbl.includes("14esima") || lbl.includes("tredicesima") || lbl.includes("quattordicesima")) {
+      return false;
+    }
+    return cat === "stipendio" || lbl.includes("stipendio");
+  });
+
+  if (salaryTxs.length > 0) {
+    salaryTxs.sort((a, b) => getTransactionDate(b).getTime() - getTransactionDate(a).getTime());
+    return { iso: toIsoLocal(getTransactionDate(salaryTxs[0])), source: "movimento" };
+  }
+
+  return { iso: getDefaultPaydayIso(year, monthIdx), source: "regola" };
+}
+
+/**
+ * Restituisce il periodo di budget "da stipendio a stipendio" per il mese di riferimento (year, monthIdx):
+ * - startDate: data accredito stipendio del mese precedente (00:00:00)
+ * - endDate: giorno precedente alla data accredito stipendio del mese corrente (23:59:59.999)
+ * Esempio: Novembre 2026 -> start 29/10/2026, end 29/11/2026 ("Periodo 29/10 - 29/11").
+ */
+export function getSalaryBudgetPeriod(year, monthIdx, transactions = [], appParams = null) {
+  const prevMonthDate = new Date(year, monthIdx - 1, 1);
+  const startInfo = getPaydayForMonth(
+    prevMonthDate.getFullYear(),
+    prevMonthDate.getMonth(),
+    transactions,
+    appParams
+  );
+  const nextPaydayInfo = getPaydayForMonth(year, monthIdx, transactions, appParams);
+
+  const startDate = parseIsoLocal(startInfo.iso, false);
+  const nextPaydayDate = parseIsoLocal(nextPaydayInfo.iso, false);
+  const endDate = new Date(
+    nextPaydayDate.getFullYear(),
+    nextPaydayDate.getMonth(),
+    nextPaydayDate.getDate() - 1,
+    23,
+    59,
+    59,
+    999
+  );
+
+  const startIso = toIsoLocal(startDate);
+  const endIso = toIsoLocal(endDate);
+  const totalDays = Math.max(
+    1,
+    Math.round((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24))
+  );
+  const shortRange = `${formatDayMonth(startDate)} - ${formatDayMonth(endDate)}`;
+
+  return {
+    monthKey: `${year}-${String(monthIdx + 1).padStart(2, "0")}`,
+    year,
+    monthIdx,
+    startDate,
+    endDate,
+    startIso,
+    endIso,
+    nextPaydayIso: nextPaydayInfo.iso,
+    startSource: startInfo.source,
+    endSource: nextPaydayInfo.source,
+    totalDays,
+    shortRange,
+    label: `Periodo ${shortRange}`,
+  };
+}
+
+/**
+ * Dato un oggetto Date (o ISO string), restituisce il mese di budget (da stipendio a stipendio)
+ * a cui appartiene quella data.
+ */
+export function getBudgetMonthForDate(targetDate = new Date(), transactions = [], appParams = null) {
+  const d = targetDate instanceof Date ? targetDate : parseIsoLocal(String(targetDate), false);
+  const t = d.getTime();
+  const baseYear = d.getFullYear();
+  const baseMonth = d.getMonth();
+
+  for (const offset of [0, 1, -1]) {
+    const cand = new Date(baseYear, baseMonth + offset, 1);
+    const period = getSalaryBudgetPeriod(
+      cand.getFullYear(),
+      cand.getMonth(),
+      transactions,
+      appParams
+    );
+    if (t >= period.startDate.getTime() && t <= period.endDate.getTime()) {
+      return period;
+    }
+  }
+
+  return getSalaryBudgetPeriod(baseYear, baseMonth, transactions, appParams);
+}
+
+export function computeMonthlyBudgetStatus(
+  transactions = [],
+  settings = null,
+  appParams = null,
+  year = new Date().getFullYear(),
+  monthIdx = new Date().getMonth(),
+  { useSalaryPeriod = true } = {}
+) {
+  const monthKey = `${year}-${String(monthIdx + 1).padStart(2, "0")}`;
+  const budget = getMonthlyBudget(settings, appParams, monthKey);
+  const refundsMap = getLinkedRefundsMap(transactions);
+  const period = getSalaryBudgetPeriod(year, monthIdx, transactions, appParams);
+
+  const monthRealTxs = transactions.filter((t) => {
+    if (isInternalTransfer(t)) return false;
+    const d = getTransactionDate(t);
+    if (useSalaryPeriod) {
+      const ms = d.getTime();
+      return ms >= period.startDate.getTime() && ms <= period.endDate.getTime();
+    }
+    return d.getFullYear() === year && d.getMonth() === monthIdx;
+  });
+
+  const monthExps = monthRealTxs.filter((t) => getTransactionTipo(t) === "uscita");
+  const monthIncsPure = monthRealTxs.filter((t) => getTransactionTipo(t) === "entrata");
+
+  // Rimborsi del mese NON collegati a una specifica uscita (quelli collegati sono già in refundsMap)
+  const monthUnlinkedRefunds = monthRealTxs.filter(
+    (t) => getTransactionTipo(t) === "rimborso" && !t.rimborsa_movimento
+  );
+
+  // Rimborsi generici che abbattono le spese di vita nel budget (esclusi viaggi ed extra_budget)
+  const unlinkedBudgetRefundTxs = monthUnlinkedRefunds.filter(
+    (t) => !t.vacationId && !isExtraBudget(t)
+  );
+  const unlinkedExtraRefundTxs = monthUnlinkedRefunds.filter((t) => isExtraBudget(t));
+
+  const budgetTxs = monthExps.filter((t) => !t.vacationId && countsInBudget(t));
+  const extraTxs = monthExps.filter((t) => countsAsExtraBudget(t));
+
+  const grossBudgetSpent = round2(
+    budgetTxs.reduce((sum, t) => sum + Number(t.amount || 0), 0)
+  );
+  const budgetAfterLinked = round2(
+    budgetTxs.reduce((sum, t) => sum + getNetExpenseAmount(t, refundsMap), 0)
+  );
+  const linkedBudgetRefunds = round2(Math.max(0, grossBudgetSpent - budgetAfterLinked));
+  const unlinkedBudgetRefunds = round2(
+    unlinkedBudgetRefundTxs.reduce((sum, t) => sum + Number(t.amount || 0), 0)
+  );
+  const totalBudgetRefunds = round2(linkedBudgetRefunds + unlinkedBudgetRefunds);
+
+  const spent = round2(Math.max(0, budgetAfterLinked - unlinkedBudgetRefunds));
+
+  const extraAfterLinked = round2(
+    extraTxs.reduce((sum, t) => sum + getNetExpenseAmount(t, refundsMap), 0)
+  );
+  const unlinkedExtraRefunds = round2(
+    unlinkedExtraRefundTxs.reduce((sum, t) => sum + Number(t.amount || 0), 0)
+  );
+  const extraBudgetSpent = round2(Math.max(0, extraAfterLinked - unlinkedExtraRefunds));
+
+  const allExpsAfterLinked = round2(
+    monthExps.reduce((sum, t) => sum + getNetExpenseAmount(t, refundsMap), 0)
+  );
+  const allUnlinkedRefundsTotal = round2(
+    monthUnlinkedRefunds.reduce((sum, t) => sum + Number(t.amount || 0), 0)
+  );
+  const totalMonthExpenses = round2(Math.max(0, allExpsAfterLinked - allUnlinkedRefundsTotal));
+
+  const monthIncomes = round2(
+    monthIncsPure.reduce((sum, t) => sum + Number(t.amount || 0), 0)
+  );
+  // Bilancio netto esatto: entrate reali + rimborsi non collegati − uscite (già nette dei rimborsi collegati)
+  const monthNetBalance = round2(monthIncomes + allUnlinkedRefundsTotal - allExpsAfterLinked);
+
+  const remaining =
+    budget !== null ? round2(budget - spent) : null;
+
+  const percent =
+    budget !== null && budget > 0
+      ? Math.round((spent / budget) * 100)
+      : null;
+
+  const isOverBudget = budget !== null && spent > budget;
+  const isWarning = percent !== null && percent > 90;
+  const barPercent = percent !== null ? Math.min(percent, 100) : 0;
+
+  return {
+    monthKey,
+    period,
+    useSalaryPeriod,
+    spent,
+    grossBudgetSpent,
+    linkedBudgetRefunds,
+    unlinkedBudgetRefunds,
+    totalBudgetRefunds,
+    extraBudgetSpent,
+    totalMonthExpenses,
+    monthIncomes,
+    monthNetBalance,
+    budget,
+    remaining,
+    percent,
+    isOverBudget,
+    isWarning,
+    barPercent,
+    transactions: budgetTxs,
+    unlinkedRefundTransactions: unlinkedBudgetRefundTxs,
+    extraTransactions: extraTxs,
+  };
 }
 
 export function getUsedBuste(transactions = []) {
@@ -28240,45 +29343,45 @@ export const IDEE_PRIORITA = ["Bassa", "Normale", "Alta"];
 export function getStatoBadgeClass(stato) {
   switch (stato) {
     case "Nuova":
-      return "bg-blue-100 text-blue-800";
+      return "bc-idea-stato-nuova";
     case "Da valutare":
-      return "bg-amber-100 text-amber-800";
+      return "bc-idea-stato-valutare";
     case "In corso":
-      return "bg-violet-100 text-violet-800";
+      return "bc-idea-stato-corso";
     case "Fatta":
-      return "bg-emerald-100 text-emerald-800";
+      return "bc-idea-stato-fatta";
     case "Scartata":
-      return "bg-slate-200 text-slate-600";
+      return "bc-idea-stato-scartata";
     default:
-      return "bg-slate-100 text-slate-700";
+      return "bc-idea-stato-scartata";
   }
 }
 
 export function getStatoActiveButtonClass(stato) {
   switch (stato) {
     case "Nuova":
-      return "bg-blue-600 text-white shadow-sm";
+      return "bc-idea-stato-nuova shadow-sm";
     case "Da valutare":
-      return "bg-amber-500 text-white shadow-sm";
+      return "bc-idea-stato-valutare shadow-sm";
     case "In corso":
-      return "bg-violet-600 text-white shadow-sm";
+      return "bc-idea-stato-corso shadow-sm";
     case "Fatta":
-      return "bg-emerald-600 text-white shadow-sm";
+      return "bc-idea-stato-fatta shadow-sm";
     case "Scartata":
-      return "bg-slate-600 text-white shadow-sm";
+      return "bc-idea-stato-scartata shadow-sm";
     default:
-      return "bg-slate-900 text-white shadow-sm";
+      return "bc-idea-stato-nuova shadow-sm";
   }
 }
 
 export function getPrioritaBadgeClass(priorita) {
   switch (priorita) {
     case "Alta":
-      return "bg-rose-100 text-rose-700";
+      return "bc-idea-priorita-alta";
     case "Bassa":
-      return "bg-slate-100 text-slate-500";
+      return "bc-idea-priorita-bassa";
     default:
-      return "bg-sky-100 text-sky-800";
+      return "bc-idea-priorita-normale";
   }
 }
 
@@ -28369,6 +29472,8 @@ export const DEMO_IDEAS = [
     commenti: [],
   },
 ];
+
+
 
 === src/utils/migrationStep4.jsx ===
 import {
@@ -28830,7 +29935,7 @@ export function formatPalestraPlainText(scheda, workouts = []) {
 
 
 === src/utils/pianoUtils.jsx ===
-import { formatCurrency } from "./financeUtils";
+import { formatCurrency, getSalaryBudgetPeriod } from "./financeUtils";
 import {
   hasParamValue,
   round2,
@@ -28911,6 +30016,8 @@ export function computePianoProjection(pianoData, latestDepositSnapshot, appPara
     const versamento = getNumericParamForMonth(appParams.risparmio?.versamentoDeposito, m.key);
     const ratePct = getNumericParamForMonth(appParams.risparmio?.interesseDeposito, m.key);
     const budgetInfo = getBudgetLiberoForMonth(appParams, m.key);
+    const [pYear, pMonth] = m.key.split("-").map(Number);
+    const salaryPeriod = getSalaryBudgetPeriod(pYear, pMonth - 1, [], appParams);
 
     const monthExtras = extraItems.filter(
       (it) => it.data && String(it.data).slice(0, 7) === m.key

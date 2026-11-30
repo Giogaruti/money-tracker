@@ -67,9 +67,6 @@ export default function Dashboard({ transactions, settings, appParams = null, br
   });
 
   const ultimoGiornoMese = new Date(selectedYear, selectedMonthIdx + 1, 0).getDate();
-  const giorniRimanenti = isCurrentCalendarMonth
-    ? Math.max(1, ultimoGiornoMese - oggi.getDate() + 1)
-    : ultimoGiornoMese;
 
   const refundsMap = useMemo(() => getLinkedRefundsMap(transactions), [transactions]);
 
@@ -112,6 +109,8 @@ export default function Dashboard({ transactions, settings, appParams = null, br
 
   const monthlyBudget = budgetStatus.budget;
   const budgetExpensesMonth = budgetStatus.spent;
+  const totalMonthSpentWithExtra = budgetStatus.totalMonthExpenses;
+  const monthExtraBudgetSpent = budgetStatus.extraBudgetSpent;
   const budgetRimanente = budgetStatus.remaining;
   const realPercent = budgetStatus.percent;
   const isOverBudget = budgetStatus.isOverBudget;
@@ -147,32 +146,25 @@ export default function Dashboard({ transactions, settings, appParams = null, br
     const monthExps = monthRealTransactions.filter(
       (t) => getTransactionTipo(t) === "uscita"
     );
-    const monthIncs = monthRealTransactions.filter((t) => {
-      const tipo = getTransactionTipo(t);
-      if (tipo === "entrata") return true;
-      if (tipo === "rimborso" && !t.rimborsa_movimento) return true;
-      return false;
-    });
-
-    const sumMonthExps = monthExps.reduce(
-      (acc, curr) => acc + getNetExpenseAmount(curr, refundsMap),
-      0
-    );
-    const sumMonthIncs = monthIncs.reduce(
-      (acc, curr) => acc + Number(curr.amount || 0),
-      0
-    );
 
     return {
-      monthExpensesTotal: sumMonthExps,
-      monthIncomesTotal: sumMonthIncs,
-      monthNetBalance: sumMonthIncs - sumMonthExps,
+      monthExpensesTotal: budgetStatus.totalMonthExpenses,
+      monthIncomesTotal: budgetStatus.monthIncomes,
+      monthNetBalance: budgetStatus.monthNetBalance,
       expensesDataMonth: monthExps,
     };
-  }, [monthRealTransactions, refundsMap]);
+  }, [monthRealTransactions, budgetStatus]);
 
-  // Calcolo Ritmo Giornaliero: se budget finito (<= 0), mostra "Budget esaurito"
+  // Calcolo Ritmo Giornaliero sul periodo stipendio-stipendio
   const dailyPaceInfo = useMemo(() => {
+    const period = budgetStatus.period;
+    const nowMs = oggi.getTime();
+    const isWithinPeriod =
+      period && nowMs >= period.startDate.getTime() && nowMs <= period.endDate.getTime();
+    const giorniRimanenti = isWithinPeriod
+      ? Math.max(1, Math.ceil((period.endDate.getTime() - nowMs) / (1000 * 60 * 60 * 24)))
+      : period?.totalDays || ultimoGiornoMese;
+
     if (monthlyBudget === null || budgetRimanente === null) {
       return {
         exhausted: false,
@@ -195,11 +187,11 @@ export default function Dashboard({ transactions, settings, appParams = null, br
     return {
       exhausted: false,
       mainText: formatCurrency(perDay),
-      subText: isCurrentCalendarMonth
-        ? `Sostenibile per ${giorniRimanenti} gg`
-        : `Media residua su ${ultimoGiornoMese} gg`,
+      subText: isWithinPeriod
+        ? `Sostenibile per ${giorniRimanenti} gg (${period.label})`
+        : `Media residua su ${giorniRimanenti} gg (${period?.label || ""})`,
     };
-  }, [monthlyBudget, budgetRimanente, giorniRimanenti, isCurrentCalendarMonth, ultimoGiornoMese]);
+  }, [monthlyBudget, budgetRimanente, budgetStatus.period, ultimoGiornoMese]);
 
   // WIDGET EXTRA: VOTO GIORNATA
   const valutazioneOggi = useMemo(() => {
@@ -392,11 +384,16 @@ export default function Dashboard({ transactions, settings, appParams = null, br
             <div className="flex flex-wrap gap-6 border-t md:border-t-0 md:border-l border-slate-800 pt-4 md:pt-0 md:pl-6">
               <div>
                 <p className="text-slate-500 text-xs font-black uppercase mb-1">
-                  Uscite {selectedMonthShort}
+                  Uscite nette {selectedMonthShort}
                 </p>
-                <p className="text-red-400 font-black text-lg">
-                  {formatCurrency(-Math.abs(monthExpensesTotal))}
+                <p data-testid="soldi-totale-speso-mese" className="text-red-400 font-black text-lg">
+                  {formatCurrency(-Math.abs(totalMonthSpentWithExtra))}
                 </p>
+                {monthExtraBudgetSpent > 0 && (
+                  <p className="text-xs text-indigo-300 font-bold mt-0.5">
+                    di cui Extra budget: {formatCurrency(monthExtraBudgetSpent)}
+                  </p>
+                )}
               </div>
               <div>
                 <p className="text-slate-500 text-xs font-black uppercase mb-1">
@@ -414,14 +411,14 @@ export default function Dashboard({ transactions, settings, appParams = null, br
             <div className="flex flex-wrap justify-between items-end gap-2 mb-3">
               <div>
                 <p className="text-slate-400 text-xs font-black uppercase tracking-wider mb-1">
-                  Disciplina Mensile
+                  Disciplina Mensile • {budgetStatus.period?.labelWithStatus || budgetStatus.period?.label}
                 </p>
                 <p
                   data-testid="soldi-budget-riepilogo"
                   className="text-xs sm:text-sm font-bold"
                 >
                   {formatCurrency(budgetExpensesMonth)}{" "}
-                  <span className="text-slate-500">spesi su budget di</span>{" "}
+                  <span className="text-slate-500">spesi netti su budget di</span>{" "}
                   {formatCurrency(monthlyBudget)}
                   {isOverBudget && budgetRimanente !== null && (
                     <span className="ml-2 text-rose-400 font-black">

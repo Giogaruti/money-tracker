@@ -19,6 +19,7 @@ import { formatCurrency,
   getNetExpenseAmount,
 } from "../utils/financeUtils";
 import { areDescriptionsSimilar } from "../utils/duplicateUtils";
+import { computeMonthlyBudgetStatus, getBudgetMonthForDate } from "../utils/financeUtils";
 import {
   createInitialPiano,
   computePianoProjection,
@@ -164,15 +165,16 @@ export default function Stato({ transactions = [], settings = null, appParams: p
     [piano, latestDepositSnapshot, appParams]
   );
 
-  // Speso mese corrente + Prospettiva + Prossimi rinnovi
+  // Speso mese corrente + Prospettiva + Prossimi rinnovi (fonte unica `computeMonthlyBudgetStatus`)
   const monthSummary = useMemo(() => {
-    const budgetTxs = transactions.filter((t) => {
-      if (isInternalTransfer(t)) return false;
-      if (t.vacationId) return false;
-      if (!countsInBudget(t)) return false;
-      const d = getTransactionDate(t);
-      return d.getFullYear() === currentYear && d.getMonth() === currentMonthIdx;
-    });
+    const activePeriod = getBudgetMonthForDate(oggi, transactions, appParams);
+    const currentStatus = computeMonthlyBudgetStatus(
+      transactions,
+      settings,
+      appParams,
+      activePeriod.year,
+      activePeriod.monthIdx
+    );
 
     const allMonthExpenses = transactions.filter((t) => {
       if (isInternalTransfer(t)) return false;
@@ -181,12 +183,7 @@ export default function Stato({ transactions = [], settings = null, appParams: p
       return d.getFullYear() === currentYear && d.getMonth() === currentMonthIdx;
     });
 
-    const speseRegistrate =
-      Math.round(
-        (budgetTxs.reduce((sum, t) => sum + getNetExpenseAmount(t, refundsMap), 0) +
-          Number.EPSILON) *
-          100
-      ) / 100;
+    const speseRegistrate = currentStatus.spent;
 
     const pendingRenewals = subscriptions
       .filter((sub) => {
@@ -221,6 +218,7 @@ export default function Stato({ transactions = [], settings = null, appParams: p
     }
 
     return {
+      periodLabel: currentStatus.period?.labelWithStatus || currentStatus.period?.label || "",
       speseRegistrate,
       residuo,
       rinnoviDaRiservare,
@@ -260,8 +258,9 @@ export default function Stato({ transactions = [], settings = null, appParams: p
       `STATO ${String(brand?.appName || "Basecamp").toUpperCase()} — ${oggi.toLocaleDateString("it-IT")} (${currentMonthLabel})`,
       `============================================================`,
       ``,
-      `1. BUDGET MESE CORRENTE (${currentMonthLabel})`,
-      `- Speso di vita (netto rimborsi): ${formatEuro(monthSummary.speseRegistrate)} / ${formatEuro(monthlyBudget)}`,
+      `1. BUDGET MESE CORRENTE (${currentMonthLabel} — ${monthSummary.periodLabel})`,
+      `- Speso di vita contro budget (senza extra): ${formatEuro(monthSummary.speseRegistrate)} / ${formatEuro(monthlyBudget)}`,
+      `- Totale extra budget del mese: ${formatEuro(computeMonthlyBudgetStatus(transactions, settings, appParams, currentYear, currentMonthIdx).extraBudgetSpent)}`,
       `- Budget residuo: ${formatEuro(monthSummary.residuo)}`,
       `- Rinnovi da riservare: ${formatEuro(monthSummary.rinnoviDaRiservare)} (${monthSummary.pendingRenewals.length} voci)`,
       `- Dopo riserva rinnovi: ${formatEuro(monthSummary.dopoRiserva)}`,

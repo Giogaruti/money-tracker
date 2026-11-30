@@ -9,6 +9,7 @@ export function createInitialAppParams() {
   return {
     schemaVersion: 1,
     stipendio: {
+      dateAccredito: {},
       stipendioNetto: {
         valore: 2000,
         unita: "EUR",
@@ -773,3 +774,4 @@ export function formatAppParamsPlainText(rawParams) {
 
   return lines.join("\n");
 }
+

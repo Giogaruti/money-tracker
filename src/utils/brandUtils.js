@@ -249,10 +249,6 @@ export function getContrastingFg(hexBg) {
   return lum > 0.35 ? "#0a1114" : "#f4f8fb";
 }
 
-/**
- * Genera la stringa SVG del logo Basecamp dalla stessa identica geometria
- * di `Logo.jsx` (usata per la favicon della scheda del browser).
- */
 export function buildFaviconSvgString(brand) {
   const b = mergeBrandWithDefaults(brand);
   const bg = b.bgColor;
@@ -313,6 +309,19 @@ export function applyBrandToDocument(rawBrand) {
 
   root.dataset.basecampTheme = isLightBg ? "light" : "dark";
   document.title = b.appName;
+
+  let metaTheme = document.querySelector("meta[name='theme-color']");
+  if (!metaTheme) {
+    metaTheme = document.createElement("meta");
+    metaTheme.setAttribute("name", "theme-color");
+    document.head.appendChild(metaTheme);
+  }
+  metaTheme.setAttribute("content", b.bgColor);
+
+  let appleTitle = document.querySelector("meta[name='apple-mobile-web-app-title']");
+  if (appleTitle) {
+    appleTitle.setAttribute("content", b.appName);
+  }
 
   let link = document.querySelector("link[rel='icon']");
   if (!link) {

@@ -48,10 +48,11 @@ import {
 import { getAuthorName } from "../utils/authUser";
 import { formatCurrency,
   getMonthlyBudget,
+  computeMonthlyBudgetStatus,
+  getBudgetMonthForDate,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
-  countsInBudget,
   getLinkedRefundsMap,
   getNetExpenseAmount,
 } from "../utils/financeUtils";
@@ -149,10 +150,14 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
   const user = auth.currentUser;
 
   const oggi = new Date();
-  const currentYear = oggi.getFullYear();
-  const currentMonthIdx = oggi.getMonth();
-  const currentMonthKey = `${currentYear}-${String(currentMonthIdx + 1).padStart(2, "0")}`;
-  const currentMonthLabel = oggi.toLocaleDateString("it-IT", {
+  const activeBudgetPeriod = useMemo(
+    () => getBudgetMonthForDate(oggi, transactions, appParams),
+    [transactions, appParams]
+  );
+  const currentYear = activeBudgetPeriod.year;
+  const currentMonthIdx = activeBudgetPeriod.monthIdx;
+  const currentMonthKey = activeBudgetPeriod.monthKey;
+  const currentMonthLabel = new Date(currentYear, currentMonthIdx, 1).toLocaleDateString("it-IT", {
     month: "long",
     year: "numeric",
   });
@@ -198,29 +203,20 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
     [transactions]
   );
 
-  // Righe da agosto 2026 a dicembre 2027: ogni mese usa il budget effettivo con la sua decorrenza!
+  // Righe da agosto 2026 a dicembre 2027: fonte unica di verità `computeMonthlyBudgetStatus`
   const monthRows = useMemo(() => {
     const overrides = budgetDoc?.overrides || {};
 
     return BUDGET_MONTHS.map((m) => {
-      const monthBudgetVal = getMonthlyBudget(settings, appParams, m.key);
-      const monthBudgetTxs = transactions.filter((t) => {
-        if (isInternalTransfer(t)) return false;
-        if (t.vacationId) return false;
-        if (!countsInBudget(t)) return false;
-        const d = getTransactionDate(t);
-        return d.getFullYear() === m.year && d.getMonth() === m.monthIdx;
-      });
-
-      const autoSpent =
-        Math.round(
-          (monthBudgetTxs.reduce(
-            (sum, t) => sum + getNetExpenseAmount(t, refundsMap),
-            0
-          ) +
-            Number.EPSILON) *
-            100
-        ) / 100;
+      const status = computeMonthlyBudgetStatus(
+        transactions,
+        settings,
+        appParams,
+        m.year,
+        m.monthIdx
+      );
+      const monthBudgetVal = status.budget;
+      const autoSpent = status.spent;
 
       const ov = overrides[m.key] || {};
       const hasManual =
@@ -236,44 +232,43 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
       return {
         ...m,
         budget: monthBudgetVal,
+        period: status.period,
         autoSpent,
+        grossBudgetSpent: status.grossBudgetSpent,
+        totalBudgetRefunds: status.totalBudgetRefunds,
         manualSpent: hasManual ? Number(ov.manualSpent) : "",
         hasManual,
         spent,
         avanzo,
         nota: ov.nota || "",
-        transactions: monthBudgetTxs,
+        transactions: status.transactions,
+        unlinkedRefundTransactions: status.unlinkedRefundTransactions,
         isCurrent: m.key === currentMonthKey,
       };
     });
-  }, [transactions, refundsMap, budgetDoc, settings, appParams, currentMonthKey]);
+  }, [transactions, budgetDoc, settings, appParams, currentMonthKey]);
 
-  // Blocco PROSPETTIVA per il mese in corso (soglia semaforo letta da appParams)
+  // Blocco PROSPETTIVA per il mese in corso (fonte unica `computeMonthlyBudgetStatus`)
   const prospettiva = useMemo(() => {
-    const currentMonthBudgetTxs = transactions.filter((t) => {
-      if (isInternalTransfer(t)) return false;
-      if (t.vacationId) return false;
-      if (!countsInBudget(t)) return false;
-      const d = getTransactionDate(t);
-      return d.getFullYear() === currentYear && d.getMonth() === currentMonthIdx;
-    });
+    const currentStatus = computeMonthlyBudgetStatus(
+      transactions,
+      settings,
+      appParams,
+      currentYear,
+      currentMonthIdx
+    );
 
     const currentMonthAllExpenses = transactions.filter((t) => {
       if (isInternalTransfer(t)) return false;
       if (getTransactionTipo(t) !== "uscita") return false;
-      const d = getTransactionDate(t);
-      return d.getFullYear() === currentYear && d.getMonth() === currentMonthIdx;
+      const ms = getTransactionDate(t).getTime();
+      return (
+        ms >= currentStatus.period.startDate.getTime() &&
+        ms <= currentStatus.period.endDate.getTime()
+      );
     });
 
-    const speseRegistrate =
-      Math.round(
-        (currentMonthBudgetTxs.reduce(
-          (sum, t) => sum + getNetExpenseAmount(t, refundsMap),
-          0
-        ) +
-          Number.EPSILON) *
-          100
-      ) / 100;
+    const speseRegistrate = currentStatus.spent;
 
     const pendingRenewals = subscriptions.filter((sub) => {
       if (!isSubscriptionActiveInMonth(sub, currentYear, currentMonthIdx)) {
@@ -338,6 +333,7 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
     }
 
     return {
+      period: currentStatus.period,
       speseRegistrate,
       budgetResiduo,
       rinnoviDaRiservare,
@@ -405,6 +401,36 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
         },
       },
     }));
+  };
+
+  const handleSavePaydayDate = async (monthKey, isoDate) => {
+    if (!user) return;
+    const nextDates = { ...(appParams?.stipendio?.dateAccredito || {}) };
+    if (isoDate) nextDates[monthKey] = isoDate;
+    else delete nextDates[monthKey];
+    try {
+      await setDoc(
+        userConfigDoc(db, "settings", user.uid, "app_params"),
+        {
+          stipendio: {
+            ...(appParams?.stipendio || {}),
+            dateAccredito: nextDates,
+          },
+          creato_da: user.uid,
+          autore_nome: getAuthorName(user),
+          updatedAt: Timestamp.now(),
+        },
+        { merge: true }
+      );
+      toast.success(
+        isoDate
+          ? `Data accredito stipendio per ${monthKey} impostata al ${isoDate}`
+          : `Data accredito stipendio per ${monthKey} ripristinata ad automatica`
+      );
+    } catch (err) {
+      console.error("Errore salvataggio data accredito:", err);
+      toast.error("Errore nel salvataggio della data accredito.");
+    }
   };
 
   const clearManualSpent = (monthKey) => {
@@ -545,7 +571,7 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
             <div>
               <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                Prospettiva — {currentMonthLabel} (Budget: {formatEuro(monthlyBudget)})
+                Prospettiva — {currentMonthLabel} • {prospettiva.period?.labelWithStatus || prospettiva.period?.label} (Budget: {formatEuro(monthlyBudget)})
               </p>
               <div className="flex items-center gap-2.5 mt-1.5">
                 {prospettiva.giudizio.tone === "green" && (
@@ -649,7 +675,7 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
               <TableRow className="border-slate-100">
                 <TableHead className="pl-6 text-[10px] font-black uppercase text-slate-400 min-w-[155px]">Mese</TableHead>
                 <TableHead className="text-right text-[10px] font-black uppercase text-slate-400">Budget</TableHead>
-                <TableHead className="text-right text-[10px] font-black uppercase text-slate-400 min-w-[140px]">Speso</TableHead>
+                <TableHead className="text-right text-[10px] font-black uppercase text-slate-400 min-w-[140px]">Speso (netto)</TableHead>
                 <TableHead className="text-right text-[10px] font-black uppercase text-slate-400 min-w-[115px]">Avanzo</TableHead>
                 <TableHead className="pr-6 text-[10px] font-black uppercase text-slate-400 min-w-[220px]">Nota</TableHead>
               </TableRow>
@@ -663,6 +689,9 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
                       {row.isCurrent && <Badge className="bg-blue-600 text-white text-[8px] font-black uppercase border-none">In corso</Badge>}
                       {row.transactions.length > 0 && <span className="text-[10px] font-bold text-slate-400">({row.transactions.length})</span>}
                     </button>
+                    {row.period?.labelWithStatus && (
+                      <p className="text-[10px] font-semibold text-slate-400 mt-0.5">{row.period.labelWithStatus}</p>
+                    )}
                   </TableCell>
                   <TableCell className="text-right text-xs font-bold text-slate-600">{formatEuro(row.budget)}</TableCell>
                   <TableCell className="text-right">
@@ -714,16 +743,53 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
       <Dialog open={!!selectedMonthRow} onOpenChange={(open) => !open && setSelectedMonthRow(null)}>
         <DialogContent className="sm:max-w-[540px] max-h-[85vh] overflow-y-auto rounded-[2rem] border-none shadow-2xl bg-white">
           <DialogHeader>
-            <DialogTitle className="text-lg font-black">Movimenti nel budget — {selectedMonthRow?.label}</DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">Uscite con conta_nel_budget = Sì, al netto dei rimborsi collegati.</DialogDescription>
+            <DialogTitle className="text-lg font-black">
+              Movimenti nel budget — {selectedMonthRow?.label}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              {selectedMonthRow?.period?.labelWithStatus || selectedMonthRow?.period?.label} • Uscite con conta_nel_budget = Sì, al netto di tutti i rimborsi (collegati e generici del periodo).
+            </DialogDescription>
           </DialogHeader>
           {selectedMonthRow && (
             <div className="space-y-3 py-2">
-              <div className="p-3.5 bg-slate-50 rounded-2xl flex justify-between items-center text-xs font-black">
-                <span>Totale speso: {formatEuro(selectedMonthRow.spent)}</span>
-                <span className={selectedMonthRow.avanzo !== null && selectedMonthRow.avanzo >= 0 ? "text-emerald-600" : "text-rose-600"}>
-                  Avanzo: {formatEuro(selectedMonthRow.avanzo)}
-                </span>
+              <div className="p-3.5 bg-slate-50 rounded-2xl space-y-1 text-xs font-black">
+                <div className="flex justify-between items-center">
+                  <span>Totale speso netto: {formatEuro(selectedMonthRow.spent)}</span>
+                  <span className={selectedMonthRow.avanzo !== null && selectedMonthRow.avanzo >= 0 ? "text-emerald-600" : "text-rose-600"}>
+                    Avanzo: {formatEuro(selectedMonthRow.avanzo)}
+                  </span>
+                </div>
+                {!selectedMonthRow.hasManual && selectedMonthRow.totalBudgetRefunds > 0 && (
+                  <p className="text-[10px] font-semibold text-blue-600">
+                    Lordo {formatEuro(selectedMonthRow.grossBudgetSpent)} − Rimborsi {formatEuro(selectedMonthRow.totalBudgetRefunds)}
+                  </p>
+                )}
+              </div>
+              <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div>
+                  <p className="font-black text-slate-800">Data accredito stipendio ({selectedMonthRow.label})</p>
+                  <p className="text-[10px] text-slate-500">
+                    Fine {selectedMonthRow.period?.endStatusText || "attesa"}: {selectedMonthRow.period?.endIso} (prossima scadenza attesa: {selectedMonthRow.period?.expectedPaydayIso})
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Input
+                    type="date"
+                    value={appParams?.stipendio?.dateAccredito?.[selectedMonthRow.key] || selectedMonthRow.period?.expectedPaydayIso || ""}
+                    onChange={(e) => handleSavePaydayDate(selectedMonthRow.key, e.target.value)}
+                    className="h-8 w-36 text-xs font-bold bg-white border-slate-200 rounded-lg"
+                  />
+                  {appParams?.stipendio?.dateAccredito?.[selectedMonthRow.key] && (
+                    <button
+                      type="button"
+                      onClick={() => handleSavePaydayDate(selectedMonthRow.key, "")}
+                      title="Ripristina rilevazione automatica"
+                      className="p-1.5 text-slate-400 hover:text-slate-900"
+                    >
+                      <RotateCcw size={13} />
+                    </button>
+                  )}
+                </div>
               </div>
               {selectedMonthRow.transactions.length === 0 ? (
                 <p className="text-center text-slate-400 py-6 text-xs font-bold">Nessun movimento nel budget registrato in questo mese.</p>
@@ -745,6 +811,17 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
                       </div>
                     );
                   })}
+                  {(selectedMonthRow.unlinkedRefundTransactions || []).map((r) => (
+                    <div key={r.id} className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 flex justify-between items-center gap-3">
+                      <div>
+                        <p className="text-xs font-bold text-slate-900">{r.label}</p>
+                        <p className="text-[10px] font-semibold text-blue-600">
+                          {getTransactionDate(r).toLocaleDateString("it-IT")} • {r.conto || "Altro"} • Rimborso generico
+                        </p>
+                      </div>
+                      <p className="text-xs font-black text-emerald-600">+ {formatEuro(r.amount)}</p>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>

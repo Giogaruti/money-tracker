@@ -30,13 +30,11 @@ import {
   Landmark,
 } from "lucide-react";
 import { getAuthorName, resolveAuthorDisplay } from "../utils/authUser";
-import { formatCurrency,
-  getMonthlyBudget,
+import {
+  formatCurrency,
+  computeMonthlyBudgetStatus,
+  getBudgetMonthForDate,
   getTransactionDate,
-  isInternalTransfer,
-  countsInBudget,
-  getLinkedRefundsMap,
-  getNetExpenseAmount,
 } from "../utils/financeUtils";
 import LastUpdatedBar from "./LastUpdatedBar";
 
@@ -95,7 +93,7 @@ function getCreatedMillis(t) {
   return getTransactionDate(t).getTime();
 }
 
-export default function CheckIn({ transactions = [], settings = null }) {
+export default function CheckIn({ transactions = [], settings = null, appParams = null }) {
   const [savedCheckins, setSavedCheckins] = useState({});
   const [accounts, setAccounts] = useState([]);
   const [expandedDate, setExpandedDate] = useState(null);
@@ -120,9 +118,7 @@ export default function CheckIn({ transactions = [], settings = null }) {
   const formRef = useRef(null);
   const auth = getAuth();
   const user = auth.currentUser;
-  const monthlyBudget = getMonthlyBudget(settings);
   const currentFridayIso = useMemo(() => getCurrentWeekFridayIso(), []);
-  const refundsMap = useMemo(() => getLinkedRefundsMap(transactions), [transactions]);
 
   // Carica check-in e conti da Firestore
   useEffect(() => {
@@ -189,35 +185,41 @@ export default function CheckIn({ transactions = [], settings = null }) {
     };
   };
 
-  // Calcola speso del mese contro il budget (sola lettura) per la data del check-in
+  // Calcola speso del mese contro il budget (senza extra) e totale extra budget del mese
+  // usando la stessa fonte unica di verità (`appParams` con decorrenza) della pagina Budget e del Piano.
   const computeMonthlyBudgetSummary = (isoDate) => {
-    if (!isoDate) return { spent: 0, budget: monthlyBudget, remaining: monthlyBudget, text: "" };
+    if (!isoDate) {
+      return {
+        spent: 0,
+        extraBudgetSpent: 0,
+        budget: null,
+        remaining: null,
+        text: "",
+        extraText: formatEuro(0),
+      };
+    }
     const d = parseIsoDate(isoDate);
-    const year = d.getFullYear();
-    const monthIdx = d.getMonth();
-
-    const spent =
-      Math.round(
-        (transactions
-          .filter((t) => {
-            if (isInternalTransfer(t)) return false;
-            if (t.vacationId) return false;
-            if (!countsInBudget(t)) return false;
-            const td = getTransactionDate(t);
-            return td.getFullYear() === year && td.getMonth() === monthIdx;
-          })
-          .reduce((sum, t) => sum + getNetExpenseAmount(t, refundsMap), 0) +
-          Number.EPSILON) *
-          100
-      ) / 100;
-
-    const remaining = Math.round((monthlyBudget - spent + Number.EPSILON) * 100) / 100;
-    const monthName = d.toLocaleDateString("it-IT", { month: "long", year: "numeric" });
+    const activePeriod = getBudgetMonthForDate(d, transactions, appParams);
+    const status = computeMonthlyBudgetStatus(
+      transactions,
+      settings,
+      appParams,
+      activePeriod.year,
+      activePeriod.monthIdx
+    );
+    const spent = status.spent;
+    const extraBudgetSpent = status.extraBudgetSpent;
+    const budget = status.budget;
+    const remaining = status.remaining;
+    const periodLabel = status.period?.labelWithStatus || status.period?.label || "";
     return {
       spent,
-      budget: monthlyBudget,
+      extraBudgetSpent,
+      budget,
       remaining,
-      text: `${formatEuro(spent)} / ${formatEuro(monthlyBudget)} (${monthName} • residuo ${formatEuro(remaining)})`,
+      periodLabel,
+      text: `${formatEuro(spent)} / ${formatEuro(budget)} (${periodLabel} • residuo ${formatEuro(remaining)})`,
+      extraText: `${formatEuro(extraBudgetSpent)} (${periodLabel})`,
     };
   };
 
@@ -228,7 +230,7 @@ export default function CheckIn({ transactions = [], settings = null }) {
 
   const formBudgetSummary = useMemo(
     () => computeMonthlyBudgetSummary(form.data),
-    [form.data, transactions, monthlyBudget, refundsMap]
+    [form.data, transactions, settings, appParams]
   );
 
   // Apri form per una specifica data (es. "Nuovo check-in" del venerdì in corso o modifica di una riga)
@@ -576,9 +578,9 @@ export default function CheckIn({ transactions = [], settings = null }) {
                   <div className="space-y-1.5">
                     <Label
                       htmlFor="checkin-speso-mese"
-                      className="text-[10px] font-black uppercase text-slate-500"
+                      className="text-xs font-black uppercase text-slate-500"
                     >
-                      Speso del mese contro il budget (sola lettura)
+                      Speso del mese contro budget (netto rimborsi, senza extra)
                     </Label>
                     <Input
                       id="checkin-speso-mese"
@@ -586,6 +588,22 @@ export default function CheckIn({ transactions = [], settings = null }) {
                       type="text"
                       readOnly
                       value={formBudgetSummary.text}
+                      className="bg-slate-100 border-slate-200 rounded-xl h-11 font-black text-xs text-slate-700"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label
+                      htmlFor="checkin-extra-budget-mese"
+                      className="text-xs font-black uppercase text-slate-500"
+                    >
+                      Totale extra budget del mese
+                    </Label>
+                    <Input
+                      id="checkin-extra-budget-mese"
+                      name="extraBudgetMese"
+                      type="text"
+                      readOnly
+                      value={formBudgetSummary.extraText}
                       className="bg-slate-100 border-slate-200 rounded-xl h-11 font-black text-xs text-slate-700"
                     />
                   </div>
@@ -623,7 +641,7 @@ export default function CheckIn({ transactions = [], settings = null }) {
                         htmlFor="checkin-movimenti-totale"
                         className="text-[10px] font-bold text-slate-500"
                       >
-                        Totale movimenti (€)
+                        Totale movimenti caricati (lordo, €)
                       </Label>
                       <Input
                         id="checkin-movimenti-totale"
@@ -916,12 +934,20 @@ export default function CheckIn({ transactions = [], settings = null }) {
                             {e.movimentiNumero ?? 0} movimenti • {formatEuro(e.movimentiTotale ?? 0)}
                           </p>
                         </div>
-                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-100 sm:col-span-2">
-                          <p className="text-[9px] font-black uppercase text-slate-400">
-                            Speso del mese contro budget
+                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                          <p className="text-xs font-black uppercase text-slate-400">
+                            Speso del mese contro budget (netto rimborsi, senza extra)
                           </p>
                           <p className="text-xs font-black text-slate-900 mt-0.5">
                             {e.spesoMeseTesto || liveBudget.text}
+                          </p>
+                        </div>
+                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
+                          <p className="text-xs font-black uppercase text-slate-400">
+                            Totale extra budget del mese
+                          </p>
+                          <p className="text-xs font-black text-slate-900 mt-0.5">
+                            {liveBudget.extraText}
                           </p>
                         </div>
                       </div>

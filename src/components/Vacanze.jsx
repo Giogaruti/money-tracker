@@ -71,8 +71,22 @@ const PAYMENT_SOURCES = [
   'Deposito o BBVA',
   'BBVA',
   'Budget mensile',
-  '13esima',
 ];
+
+function normalizePaymentSource(rawSource) {
+  const s = String(rawSource || '').trim();
+  if (!s) return 'Budget mensile';
+  const lower = s.toLowerCase();
+  if (
+    lower.includes('13esima') ||
+    lower.includes('14esima') ||
+    lower.includes('tredicesima') ||
+    lower.includes('quattordicesima')
+  ) {
+    return 'Deposito';
+  }
+  return s;
+}
 
 const TRIP_STATUSES = [
   'Idea',
@@ -105,10 +119,10 @@ const INITIAL_SEED_TRIPS = [
     costoStimato: 400,
     costoTetto: null,
     accontoPagato: 0,
-    siPagaDa: '13esima',
+    siPagaDa: 'Deposito',
     stato: 'Forse',
     meseProiezione: '',
-    note: 'Da coprire con la quota regali/sfizi della 13esima.',
+    note: 'Coperto dal conto deposito.',
     linkedVacationId: '',
     allegati: [],
   },
@@ -199,18 +213,18 @@ function formatUploadDate(iso) {
 function getStatusBadgeClass(stato) {
   switch (stato) {
     case 'Fatto':
-      return 'bg-emerald-100 text-emerald-800';
+      return 'bc-trip-fatto';
     case 'Prenotato':
-      return 'bg-blue-100 text-blue-800';
+      return 'bc-trip-prenotato';
     case 'Pianificato':
-      return 'bg-indigo-100 text-indigo-800';
+      return 'bc-trip-pianificato';
     case 'Obiettivo':
-      return 'bg-violet-100 text-violet-800';
+      return 'bc-trip-obiettivo';
     case 'Forse':
-      return 'bg-amber-100 text-amber-800';
+      return 'bc-trip-forse';
     case 'Idea':
     default:
-      return 'bg-slate-100 text-slate-600';
+      return 'bc-trip-idea';
   }
 }
 
@@ -498,7 +512,16 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
       setVacations(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
     const unsubPlanned = onSnapshot(userQuery(db, "planned_trips", user.uid), (snapshot) => {
-      setPlannedTrips(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setPlannedTrips(
+        snapshot.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            ...data,
+            siPagaDa: normalizePaymentSource(data.siPagaDa),
+          };
+        })
+      );
       setLoadedPlanned(true);
     });
     return () => {
@@ -603,7 +626,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
       costoStimato: trip.costoStimato ?? '',
       costoTetto: trip.costoTetto ?? '',
       accontoPagato: trip.accontoPagato ?? '',
-      siPagaDa: trip.siPagaDa || 'Budget mensile',
+      siPagaDa: normalizePaymentSource(trip.siPagaDa),
       stato: trip.stato || 'Idea',
       meseProiezione: trip.meseProiezione || '',
       note: trip.note || '',
@@ -626,7 +649,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
       costoStimato: parseFloat(plannedForm.costoStimato) || 0,
       costoTetto: plannedForm.costoTetto !== '' ? parseFloat(plannedForm.costoTetto) || null : null,
       accontoPagato: parseFloat(plannedForm.accontoPagato) || 0,
-      siPagaDa: plannedForm.siPagaDa || 'Budget mensile',
+      siPagaDa: normalizePaymentSource(plannedForm.siPagaDa),
       stato: plannedForm.stato || 'Idea',
       meseProiezione: (plannedForm.meseProiezione || '').trim(),
       note: (plannedForm.note || '').trim(),
@@ -1429,7 +1452,7 @@ export default function Vacanze({ transactions = [], settings = null, brand = nu
             <Button
               id="btn-salva-viaggio"
               type="submit"
-              className="w-full bg-slate-900 hover:bg-slate-800 rounded-xl h-11 font-bold"
+              className="bc-btn-primary w-full bg-slate-900 hover:bg-slate-800 rounded-xl h-11 font-black"
             >
               {editingTrip ? 'Salva Modifiche' : 'Salva Viaggio Pianificato'}
             </Button>

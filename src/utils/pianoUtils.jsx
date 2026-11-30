@@ -1,4 +1,4 @@
-import { formatCurrency } from "./financeUtils";
+import { formatCurrency, getSalaryBudgetPeriod } from "./financeUtils";
 import {
   hasParamValue,
   round2,
@@ -79,6 +79,8 @@ export function computePianoProjection(pianoData, latestDepositSnapshot, appPara
     const versamento = getNumericParamForMonth(appParams.risparmio?.versamentoDeposito, m.key);
     const ratePct = getNumericParamForMonth(appParams.risparmio?.interesseDeposito, m.key);
     const budgetInfo = getBudgetLiberoForMonth(appParams, m.key);
+    const [pYear, pMonth] = m.key.split("-").map(Number);
+    const salaryPeriod = getSalaryBudgetPeriod(pYear, pMonth - 1, [], appParams);
 
     const monthExtras = extraItems.filter(
       (it) => it.data && String(it.data).slice(0, 7) === m.key

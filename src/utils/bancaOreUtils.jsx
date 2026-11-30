@@ -40,6 +40,27 @@ export function createInitialBancaOreDoc() {
   };
 }
 
+
+/**
+ * Unica funzione centrale per normalizzare il documento `ferie_banca_ore`
+ * (garantisce che `ancora` e `accrediti` siano sempre coerenti tra Home e Ferie).
+ */
+export function mergeBancaOreDocWithDefaults(rawDoc) {
+  const defaults = createInitialBancaOreDoc();
+  if (!rawDoc || typeof rawDoc !== "object") return defaults;
+  return {
+    ...defaults,
+    ...rawDoc,
+    ancora: {
+      ...defaults.ancora,
+      ...(rawDoc.ancora || {}),
+    },
+    accrediti: Array.isArray(rawDoc.accrediti)
+      ? rawDoc.accrediti
+      : defaults.accrediti,
+  };
+}
+
 function round2(n) {
   return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
 }
@@ -232,3 +253,5 @@ export function computeBancaOreState(bancaOreDoc, registroRecords = []) {
     lotWarnings,
   };
 }
+
+

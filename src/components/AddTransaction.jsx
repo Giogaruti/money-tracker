@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { getAuth } from 'firebase/auth';
 import { getAuthorName, resolveAuthorDisplay } from '../utils/authUser';
 import {
+  isExtraBudget,
   getAccountsList,
   getTransactionTipo,
   getContaNelBudget,
@@ -73,6 +74,7 @@ export default function AddTransaction({
   const [tipo, setTipo] = useState('uscita');
   const [conto, setConto] = useState(accounts[0] || 'BBVA');
   const [contaNelBudget, setContaNelBudget] = useState(!vacationId);
+  const [extraBudget, setExtraBudget] = useState(false);
   const [busta, setBusta] = useState(vacationName || '');
   const [rimborsaMovimento, setRimborsaMovimento] = useState('');
   const [refundSearch, setRefundSearch] = useState('');
@@ -101,7 +103,9 @@ export default function AddTransaction({
       const normalizedTipo = getTransactionTipo(editData);
       setTipo(normalizedTipo);
       setConto(editData.conto || accounts[0] || 'BBVA');
-      setContaNelBudget(getContaNelBudget(editData));
+      const isExtra = isExtraBudget(editData);
+      setExtraBudget(isExtra);
+      setContaNelBudget(isExtra ? false : getContaNelBudget(editData));
       setBusta(editData.busta || '');
       setRimborsaMovimento(editData.rimborsa_movimento || '');
       setNota(editData.nota || '');
@@ -116,6 +120,7 @@ export default function AddTransaction({
         }
       }
     } else {
+      setExtraBudget(false);
       setContaNelBudget(!vacationId);
       if (vacationName) setBusta(vacationName);
     }
@@ -129,7 +134,7 @@ export default function AddTransaction({
     setTipo(newTipo);
     if (newTipo === 'uscita') {
       setCat('cibo');
-      setContaNelBudget(!vacationId && !(editData?.vacationId));
+      setContaNelBudget(!extraBudget && !vacationId && !(editData?.vacationId));
       setRimborsaMovimento('');
     } else if (newTipo === 'entrata') {
       setCat('stipendio');
@@ -179,6 +184,7 @@ export default function AddTransaction({
         setAmount('');
         setLabel('');
         setNota('');
+        setExtraBudget(false);
         setRimborsaMovimento('');
         if (!vacationName) setBusta('');
       }
@@ -204,7 +210,8 @@ export default function AddTransaction({
     selectedDate.setHours(oraCorrente.getHours(), oraCorrente.getMinutes());
     const now = Timestamp.now();
 
-    const finalContaNelBudget = tipo === 'uscita' ? Boolean(contaNelBudget) : false;
+    const finalExtraBudget = tipo === 'uscita' ? Boolean(extraBudget) : false;
+    const finalContaNelBudget = tipo === 'uscita' && !finalExtraBudget ? Boolean(contaNelBudget) : false;
     const effectiveVacationId = vacationId || editData?.vacationId || null;
 
     const transactionData = {
@@ -215,6 +222,7 @@ export default function AddTransaction({
       type: tipoToLegacyType(tipo),
       tipo,
       conto: conto || 'Altro',
+      extra_budget: finalExtraBudget,
       conta_nel_budget: finalContaNelBudget,
       busta: finalContaNelBudget ? '' : (busta || '').trim(),
       rimborsa_movimento: tipo === 'rimborso' && rimborsaMovimento ? rimborsaMovimento : null,
@@ -325,6 +333,40 @@ export default function AddTransaction({
                   No
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* 2B. FLAG OPZIONALE "EXTRA BUDGET" (spesa non ricorrente e decisa prima) */}
+          {tipo === 'uscita' && (
+            <div className="p-3.5 rounded-2xl border border-indigo-200/80 bg-indigo-50/40 flex items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <label
+                  htmlFor="add-tx-extra-budget"
+                  className="text-xs font-black text-slate-900 uppercase tracking-tight cursor-pointer block"
+                >
+                  Extra budget
+                </label>
+                <p className="text-xs text-slate-500 font-medium leading-tight">
+                  Spesa non ricorrente e decisa prima (viaggi, regali, acquisti grossi): fuori dal budget mensile ma inclusa nel totale speso del mese.
+                </p>
+              </div>
+              <input
+                id="add-tx-extra-budget"
+                data-testid="add-tx-extra-budget"
+                name="extraBudget"
+                type="checkbox"
+                checked={extraBudget}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setExtraBudget(checked);
+                  if (checked) {
+                    setContaNelBudget(false);
+                  } else if (!vacationId && !(editData?.vacationId)) {
+                    setContaNelBudget(true);
+                  }
+                }}
+                className="h-5 w-5 accent-indigo-600 rounded cursor-pointer shrink-0"
+              />
             </div>
           )}
 

@@ -142,10 +142,12 @@ export default function TransactionHistory({ transactions, settings }) {
         const matchesVacation =
           filterVacation === "all" || t.vacationId === filterVacation;
         const matchesConto = filterConto === "all" || conto === filterConto;
+        const isExtra = isExtraBudget(t);
         const matchesBudget =
           filterBudget === "all" ||
           (filterBudget === "in_budget" && inBudget) ||
-          (filterBudget === "out_budget" && tipo === "uscita" && !inBudget);
+          (filterBudget === "extra_budget" && tipo === "uscita" && isExtra) ||
+          (filterBudget === "out_budget" && tipo === "uscita" && !isExtra && !inBudget);
         const matchesBusta = filterBusta === "all" || busta === filterBusta;
 
         let matchesDate = true;
@@ -408,6 +410,9 @@ export default function TransactionHistory({ transactions, settings }) {
               <SelectItem value="in_budget" className="text-xs font-bold">
                 Solo nel budget
               </SelectItem>
+              <SelectItem value="extra_budget" className="text-xs font-bold">
+                Solo Extra budget
+              </SelectItem>
               <SelectItem value="out_budget" className="text-xs font-bold">
                 Solo fuori budget
               </SelectItem>
@@ -510,6 +515,7 @@ export default function TransactionHistory({ transactions, settings }) {
           <TableBody>
             {filteredTransactions.map((t) => {
               const tipo = getTransactionTipo(t);
+              const isExtra = isExtraBudget(t);
               const inBudget = getContaNelBudget(t);
               const refundedAmount = refundsMap.get(t.id) || 0;
               const netAmount =
@@ -554,8 +560,13 @@ export default function TransactionHistory({ transactions, settings }) {
                           title="Spesa Vacanza"
                         />
                       )}
-                      {tipo === "uscita" && !inBudget && (
-                        <Badge className="text-[8px] font-black uppercase bg-amber-100 text-amber-800 hover:bg-amber-100 border-none px-1.5 py-0.5 rounded-md">
+                      {tipo === "uscita" && isExtra && (
+                        <Badge className="text-xs font-black uppercase bg-indigo-100 text-indigo-800 hover:bg-indigo-100 border-none px-2 py-0.5 rounded-md">
+                          Extra budget
+                        </Badge>
+                      )}
+                      {tipo === "uscita" && !isExtra && !inBudget && (
+                        <Badge className="text-xs font-black uppercase bg-amber-100 text-amber-800 hover:bg-amber-100 border-none px-2 py-0.5 rounded-md">
                           Fuori budget
                         </Badge>
                       )}

@@ -71,11 +71,11 @@ export default function Trofei({ transactions, settings }) {
 
   const getTierBadge = (tier) => {
     switch (tier) {
-      case 'bronze': return <Badge className="bg-amber-700 text-white font-black text-[9px]">BRONZO</Badge>;
-      case 'silver': return <Badge className="bg-slate-400 text-slate-900 font-black text-[9px]">ARGENTO</Badge>;
-      case 'gold': return <Badge className="bg-yellow-500 text-slate-900 font-black text-[9px]">ORO</Badge>;
-      case 'diamond': return <Badge className="bg-cyan-500 text-slate-900 font-black text-[9px]">DIAMANTE</Badge>;
-      case 'secret': return <Badge className="bg-purple-600 text-white font-black text-[9px]">EASTER EGG</Badge>;
+      case 'bronze': return <Badge className="bc-trofeo-bronze font-black text-[9px]">BRONZO</Badge>;
+      case 'silver': return <Badge className="bc-trofeo-silver font-black text-[9px]">ARGENTO</Badge>;
+      case 'gold': return <Badge className="bc-trofeo-gold font-black text-[9px]">ORO</Badge>;
+      case 'diamond': return <Badge className="bc-trofeo-diamond font-black text-[9px]">DIAMANTE</Badge>;
+      case 'secret': return <Badge className="bc-trofeo-legend font-black text-[9px]">EASTER EGG</Badge>;
       default: return null;
     }
   };
