@@ -6,6 +6,7 @@ import { Utensils, Home, Car, ShoppingBag, Heart, Wallet, ArrowDownRight, ArrowU
 import { formatCurrency,
   getTransactionTipo,
   getContaNelBudget,
+  isExtraBudget,
   getLinkedRefundsMap,
   getNetExpenseAmount,
   getTransactionDate,

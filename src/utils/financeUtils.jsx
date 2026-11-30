@@ -254,15 +254,15 @@ function findSalaryCreditForMonth(year, monthIdx, credits = [], appParams = null
  */
 export function getSalaryBudgetPeriod(year, monthIdx, transactions = [], appParams = null) {
   const credits = getActualSalaryCredits(transactions);
-  const prevMonth = new Date(year, monthIdx - 1, 1);
   const nextMonth = new Date(year, monthIdx + 1, 1);
 
-  const prevCredit = findSalaryCreditForMonth(
-    prevMonth.getFullYear(),
-    prevMonth.getMonth(),
-    credits,
+  const currExpectedIso = getExpectedPaydayIso(year, monthIdx, appParams);
+  const nextExpectedIso = getExpectedPaydayIso(
+    nextMonth.getFullYear(),
+    nextMonth.getMonth(),
     appParams
   );
+
   const currCredit = findSalaryCreditForMonth(year, monthIdx, credits, appParams);
   const nextCredit = findSalaryCreditForMonth(
     nextMonth.getFullYear(),
@@ -271,80 +271,38 @@ export function getSalaryBudgetPeriod(year, monthIdx, transactions = [], appPara
     appParams
   );
 
-  const prevExpectedIso = getExpectedPaydayIso(
-    prevMonth.getFullYear(),
-    prevMonth.getMonth(),
-    appParams
-  );
-  const currExpectedIso = getExpectedPaydayIso(year, monthIdx, appParams);
-  const nextExpectedIso = getExpectedPaydayIso(
-    nextMonth.getFullYear(),
-    nextMonth.getMonth(),
-    appParams
-  );
-
-  // Determina inizio e fine del periodo
-  let startDate;
-  let startIsActual;
-  let endDate;
-  let endIsExpected = true;
-  let endStatusText = "attesa";
-
-  if (currCredit && !nextCredit) {
-    // Lo stipendio di questo mese è già arrivato e quello del mese prossimo non è ancora arrivato:
-    // il periodo corrente riparte dalla data reale dell'accredito e corre fino alla data attesa del mese prossimo.
-    startDate = new Date(
-      currCredit.date.getFullYear(),
-      currCredit.date.getMonth(),
-      currCredit.date.getDate(),
-      0,
-      0,
-      0,
-      0
-    );
-    startIsActual = true;
-    endDate = parseIsoLocal(nextExpectedIso, true);
-    endIsExpected = true;
-    endStatusText = "attesa";
-  } else if (currCredit && nextCredit) {
-    // Anche il ciclo successivo ha un accredito registrato: il periodo inizia all'accredito corrente
-    // e si chiude il giorno prima del successivo accredito effettivo (o alla fine attesa).
-    startDate = new Date(
-      currCredit.date.getFullYear(),
-      currCredit.date.getMonth(),
-      currCredit.date.getDate(),
-      0,
-      0,
-      0,
-      0
-    );
-    startIsActual = true;
-    endDate = addDaysDate(nextCredit.date, -1, true);
-    endIsExpected = false;
-    endStatusText = "effettiva";
-  } else {
-    // Lo stipendio di questo mese non è ancora arrivato: il periodo corrente è ancora aperto,
-    // parte dall'ultimo accredito effettivo precedente (se presente, altrimenti data attesa precedente)
-    // e chiude il giorno prima della data attesa di questo mese (oppure alla data attesa).
-    if (prevCredit) {
-      startDate = new Date(
-        prevCredit.date.getFullYear(),
-        prevCredit.date.getMonth(),
-        prevCredit.date.getDate(),
+  // Inizio del periodo del mese (year, monthIdx):
+  // data effettiva dello stipendio del mese se presente, altrimenti data attesa del mese.
+  const startDate = currCredit
+    ? new Date(
+        currCredit.date.getFullYear(),
+        currCredit.date.getMonth(),
+        currCredit.date.getDate(),
         0,
         0,
         0,
         0
-      );
-      startIsActual = true;
-    } else {
-      startDate = parseIsoLocal(prevExpectedIso, false);
-      startIsActual = false;
-    }
-    endDate = addDaysDate(parseIsoLocal(currExpectedIso, false), -1, true);
-    endIsExpected = true;
-    endStatusText = "attesa";
-  }
+      )
+    : parseIsoLocal(currExpectedIso, false);
+  const startIsActual = Boolean(currCredit);
+
+  // Fine del periodo del mese (year, monthIdx):
+  // giorno prima dell'accredito effettivo del mese successivo (se già arrivato)
+  // oppure giorno prima della data attesa del mese successivo ("attesa").
+  const nextPaydayDate = nextCredit
+    ? new Date(
+        nextCredit.date.getFullYear(),
+        nextCredit.date.getMonth(),
+        nextCredit.date.getDate(),
+        12,
+        0,
+        0
+      )
+    : parseIsoLocal(nextExpectedIso, false);
+
+  const endDate = addDaysDate(nextPaydayDate, -1, true);
+  const endIsExpected = !nextCredit;
+  const endStatusText = endIsExpected ? "attesa" : "effettiva";
 
   const startIso = toIsoLocal(startDate);
   const endIso = toIsoLocal(endDate);
@@ -365,7 +323,7 @@ export function getSalaryBudgetPeriod(year, monthIdx, transactions = [], appPara
     startIsActual,
     endIsExpected,
     endStatusText,
-    expectedPaydayIso: currCredit ? nextExpectedIso : currExpectedIso,
+    expectedPaydayIso: nextExpectedIso,
     totalDays,
     shortRange,
     label: `Periodo ${shortRange}`,
