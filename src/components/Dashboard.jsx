@@ -37,6 +37,7 @@ import { getSectionName } from "../utils/sectionsConfig";
 import {
   formatCurrency,
   computeMonthlyBudgetStatus,
+  getCurrentSalaryPeriod,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
@@ -51,7 +52,11 @@ export default function Dashboard({ transactions, settings, appParams = null, br
   const showExtraWidgets = Boolean(settings?.showExtraWidgets);
 
   const oggi = new Date();
-  const currentMonthKey = `${oggi.getMonth()}-${oggi.getFullYear()}`;
+  const currentPeriod = useMemo(
+    () => getCurrentSalaryPeriod(transactions, appParams, oggi),
+    [transactions, appParams]
+  );
+  const currentMonthKey = `${currentPeriod.monthIdx}-${currentPeriod.year}`;
   const [selectedMonth, setSelectedMonth] = useState(currentMonthKey);
 
   const [selectedMonthIdx, selectedYear] = selectedMonth.split("-").map(Number);
@@ -411,7 +416,7 @@ export default function Dashboard({ transactions, settings, appParams = null, br
             <div className="flex flex-wrap justify-between items-end gap-2 mb-3">
               <div>
                 <p className="text-slate-400 text-xs font-black uppercase tracking-wider mb-1">
-                  Disciplina Mensile • {budgetStatus.period?.labelWithStatus || budgetStatus.period?.label}
+                  Disciplina Mensile • {budgetStatus.period?.label}
                 </p>
                 <p
                   data-testid="soldi-budget-riepilogo"

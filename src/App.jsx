@@ -20,13 +20,11 @@ import {
 import { SectionIcon } from './components/BrandIcons';
 import Logo from './components/Logo';
 
-// Componenti shadcn
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
 
-// Tuoi componenti
 import Home from './components/Home';
 import AddTransaction from './components/AddTransaction';
 import Dashboard from './components/Dashboard';
@@ -204,7 +202,6 @@ export default function App() {
       });
   }, [user, transactions]);
 
-  // Ricalcolato ogni volta che cambia l'utente o viene salvato il nome visualizzato
   const currentAuthor = useMemo(
     () => getAuthorName(auth.currentUser || user),
     [user, profileVersion]
@@ -236,7 +233,6 @@ export default function App() {
         isHome ? 'md:pb-10' : 'md:pb-10 md:pl-64'
       }`}
     >
-      {/* --- TOP BAR SU HOME (Desktop e Mobile) --- */}
       {isHome && (
         <header
           id="app-brand-header"
@@ -245,19 +241,19 @@ export default function App() {
         >
           <div className="flex items-center gap-2.5 text-xl font-black text-slate-900">
             <Logo
-  variant={brand.logoVariant}
-  size={30} // usa 32 nella sidebar desktop, 28 nell'header mobile, 52 nel LoginScreen
-  color={brand.accentColor}
-  bgColor={brand.bgColor}
-  strokeWidth={brand.logoStrokeWidth}
-  peakGap={brand.logoPeakGap}
-  baseInset={brand.logoBaseInset}
-  alt="Basecamp"
-/>
-            <span className="tracking-tight">{brand.appName}</span>
+              variant={brand.logoVariant}
+              size={30}
+              color={brand.accentColor}
+              bgColor={brand.bgColor}
+              strokeWidth={brand.logoStrokeWidth}
+              peakGap={brand.logoPeakGap}
+              baseInset={brand.logoBaseInset}
+              alt="Basecamp"
+            />
+            <span className="bc-font-serif tracking-tight">{brand.appName}</span>
           </div>
           <div className="flex items-center gap-3">
-            <span className="text-xs font-bold text-slate-500">
+            <span className="bc-font-mono text-xs font-bold text-slate-500">
               {currentAuthor}
             </span>
             <button
@@ -271,7 +267,6 @@ export default function App() {
         </header>
       )}
 
-      {/* --- SIDEBAR CONTESTUALE SOLO DESKTOP (md:flex) --- */}
       {!isHome && (
         <aside className="hidden md:flex fixed top-0 left-0 w-64 h-screen bg-white border-r flex-col justify-between z-50">
           <div
@@ -280,16 +275,16 @@ export default function App() {
             className="flex p-6 pb-4 text-xl font-black text-slate-900 items-center gap-2.5 shrink-0"
           >
             <Logo
-  variant={brand.logoVariant}
-  size={32} // usa 32 nella sidebar desktop, 28 nell'header mobile, 52 nel LoginScreen
-  color={brand.accentColor}
-  bgColor={brand.bgColor}
-  strokeWidth={brand.logoStrokeWidth}
-  peakGap={brand.logoPeakGap}
-  baseInset={brand.logoBaseInset}
-  alt="Basecamp"
-/>
-            <span className="tracking-tight truncate">{brand.appName}</span>
+              variant={brand.logoVariant}
+              size={32}
+              color={brand.accentColor}
+              bgColor={brand.bgColor}
+              strokeWidth={brand.logoStrokeWidth}
+              peakGap={brand.logoPeakGap}
+              baseInset={brand.logoBaseInset}
+              alt="Basecamp"
+            />
+            <span className="bc-font-serif tracking-tight truncate">{brand.appName}</span>
           </div>
 
           <div className="flex-1 overflow-y-auto bc-dark-scroll px-4 space-y-1 pb-4">
@@ -334,7 +329,6 @@ export default function App() {
         </aside>
       )}
 
-      {/* --- HEADER MOBILE CON LOGO E NOME APP (dentro le singole app) --- */}
       {!isHome && (
         <div className="md:hidden sticky top-0 z-40 px-4 py-3 bg-white border-b flex items-center justify-between">
           <button
@@ -342,23 +336,22 @@ export default function App() {
             onClick={() => setActiveTab('home')}
             className="flex items-center gap-2.5 text-lg font-black tracking-tight min-h-[44px]"
           >
-           <Logo
-  variant={brand.logoVariant}
-  size={28} // usa 32 nella sidebar desktop, 28 nell'header mobile, 52 nel LoginScreen
-  color={brand.accentColor}
-  bgColor={brand.bgColor}
-  strokeWidth={brand.logoStrokeWidth}
-  peakGap={brand.logoPeakGap}
-  baseInset={brand.logoBaseInset}
-  alt="Basecamp"
-/>
-            <span>{brand.appName}</span>
+            <Logo
+              variant={brand.logoVariant}
+              size={28}
+              color={brand.accentColor}
+              bgColor={brand.bgColor}
+              strokeWidth={brand.logoStrokeWidth}
+              peakGap={brand.logoPeakGap}
+              baseInset={brand.logoBaseInset}
+              alt="Basecamp"
+            />
+            <span className="bc-font-serif">{brand.appName}</span>
           </button>
-          <span className="text-xs font-bold text-slate-500">{currentAuthor}</span>
+          <span className="bc-font-mono text-xs font-bold text-slate-500">{currentAuthor}</span>
         </div>
       )}
 
-      {/* --- BARRA IN BASSO SU MOBILE (IDENTICA OVUNQUE, ANCHE IN HOME: 5 VOCI + ALTRO) --- */}
       <nav
         id="mobile-bottom-nav"
         data-testid="mobile-bottom-nav"
@@ -407,7 +400,6 @@ export default function App() {
         </button>
       </nav>
 
-      {/* --- PANNELLO "ALTRO" SU MOBILE (tutte le sezioni, sotto-sezioni e account) --- */}
       <Dialog open={isMobileMoreOpen} onOpenChange={setIsMobileMoreOpen}>
         <DialogContent
           id="mobile-altro-drawer"
@@ -422,7 +414,6 @@ export default function App() {
           </DialogHeader>
 
           <div className="space-y-4 pt-2">
-            {/* Home */}
             <button
               type="button"
               onClick={() => setActiveTab('home')}
@@ -436,7 +427,6 @@ export default function App() {
               <ChevronRight size={15} />
             </button>
 
-            {/* Tutte le 6 sezioni dall'elenco unico */}
             {allSections.map((sec) => {
               const isGroupActive = appGroup === sec.group;
               return (
@@ -490,7 +480,6 @@ export default function App() {
               );
             })}
 
-            {/* Account e Logout */}
             <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-slate-500">
                 Account: <strong className="text-slate-900">{currentAuthor}</strong>
@@ -508,7 +497,6 @@ export default function App() {
         </DialogContent>
       </Dialog>
 
-      {/* --- FLOATING ACTION BUTTON (FAB) --- */}
       {showAddFab && (
         <div
           className={`fixed bc-mobile-fab right-4 md:bottom-10 md:right-10 animate-in fade-in zoom-in duration-300 transition-all ${
@@ -529,7 +517,6 @@ export default function App() {
         </div>
       )}
 
-      {/* --- POPUP AGGIUNGI (Dialog) --- */}
       <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
         <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto bc-dark-scroll rounded-[2rem] border-none shadow-2xl bg-white">
           <DialogHeader>
@@ -546,8 +533,10 @@ export default function App() {
         </DialogContent>
       </Dialog>
 
-      {/* --- CONTENUTO PRINCIPALE (spazio vuoto in fondo su mobile da variabile unica) --- */}
-      <main className="max-w-5xl mx-auto p-4 md:p-10 bc-mobile-main-clearance md:pb-10 space-y-6 md:space-y-8">
+      <main
+        key={activeTab}
+        className="max-w-5xl mx-auto p-4 md:p-10 bc-mobile-main-clearance md:pb-10 space-y-6 md:space-y-8 bc-page-transition"
+      >
         {activeTab === 'home' && (
           <Home
             transactions={transactions}
@@ -738,19 +727,19 @@ function LoginScreen({ brand }) {
       >
         <div className="flex flex-col items-center gap-3 mb-7">
           <Logo
-  variant={brand.logoVariant}
-  size={52} // usa 32 nella sidebar desktop, 28 nell'header mobile, 52 nel LoginScreen
-  color={brand.accentColor}
-  bgColor={brand.bgColor}
-  strokeWidth={brand.logoStrokeWidth}
-  peakGap={brand.logoPeakGap}
-  baseInset={brand.logoBaseInset}
-  alt="Basecamp"
-/>
+            variant={brand.logoVariant}
+            size={52}
+            color={brand.accentColor}
+            bgColor={brand.bgColor}
+            strokeWidth={brand.logoStrokeWidth}
+            peakGap={brand.logoPeakGap}
+            baseInset={brand.logoBaseInset}
+            alt="Basecamp"
+          />
           <h1
             id="login-app-name"
             data-testid="login-app-name"
-            className="text-3xl font-black text-slate-900 tracking-tight text-center"
+            className="bc-font-serif text-3xl font-black text-slate-900 tracking-tight text-center"
           >
             {appName}
           </h1>

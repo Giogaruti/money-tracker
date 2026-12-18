@@ -73,6 +73,8 @@ export function createInitialBrand() {
     bgColor: "#0e1116",
     textColor: "#eef4f8",
     accentColor: "#2ee6a6",
+    routeColor: "#d97742",
+    animationsEnabled: true,
     logoVariant: "peak",
     mainIcon: "peak",
     logoStrokeWidth: DEFAULT_LOGO_STROKE_WIDTH,
@@ -111,6 +113,8 @@ export function mergeBrandWithDefaults(saved) {
     bgColor: saved.bgColor || def.bgColor,
     textColor: saved.textColor || def.textColor,
     accentColor: saved.accentColor || def.accentColor,
+    routeColor: saved.routeColor || def.routeColor,
+    animationsEnabled: saved.animationsEnabled !== undefined ? Boolean(saved.animationsEnabled) : def.animationsEnabled,
     logoVariant: resolvedVariant,
     mainIcon: resolvedVariant,
     logoStrokeWidth:
@@ -297,6 +301,8 @@ export function applyBrandToDocument(rawBrand) {
   root.style.setProperty("--bc-text", b.textColor);
   root.style.setProperty("--bc-muted", rgbToHex(mutedRgb));
   root.style.setProperty("--bc-accent", b.accentColor);
+  root.style.setProperty("--bc-route", b.routeColor || "#d97742");
+  root.dataset.bcAnimations = b.animationsEnabled === false ? "off" : "on";
   root.style.setProperty("--bc-accent-fg", getContrastingFg(b.accentColor));
   root.style.setProperty(
     "--bc-accent-soft",
@@ -385,3 +391,5 @@ export function formatBrandPlainText(rawBrand, currentUser = null) {
     `- Icone sezioni: Soldi=${s.soldi}, Ferie=${s.ferie}, Idee=${s.idee}, Viaggi=${s.viaggi}, Palestra=${s.palestra}, Impostazioni=${s.impostazioni}`,
   ].join("\n");
 }
+
+

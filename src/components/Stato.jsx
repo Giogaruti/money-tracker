@@ -218,7 +218,7 @@ export default function Stato({ transactions = [], settings = null, appParams: p
     }
 
     return {
-      periodLabel: currentStatus.period?.labelWithStatus || currentStatus.period?.label || "",
+      periodLabel: currentStatus.period?.label || "",
       speseRegistrate,
       residuo,
       rinnoviDaRiservare,

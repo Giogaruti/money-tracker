@@ -1,15 +1,11 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { userQuery, userConfigDoc } from "../utils/userScope";
 import { db } from "../firebase/config";
 import { onSnapshot } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import {
-  ArrowRight,
-  Home as HomeIcon,
-} from "lucide-react";
+import { ArrowRight, Compass } from "lucide-react";
 import {
   formatCurrency,
   computeMonthlyBudgetStatus,
@@ -17,12 +13,9 @@ import {
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
-  getLinkedRefundsMap,
-  getNetExpenseAmount,
 } from "../utils/financeUtils";
 import { areDescriptionsSimilar } from "../utils/duplicateUtils";
 import {
-  getCurrentMonthKey,
   buildFerieConfigFromAppParams,
   buildBancaOreDocFromAppParams,
 } from "../utils/appParamsUtils";
@@ -75,10 +68,49 @@ function resolveExpiryDate(scadenzaText, yearNum) {
     return new Date(Number(yearNum), Number(shortMatch[2]) - 1, Number(shortMatch[1]), 23, 59, 59);
   }
   for (const [mName, mIdx] of Object.entries(ITALIAN_MONTHS)) {
-    const m = s.match(new RegExp(`${mName}\\s+(\\d{4})`, "i"));
+    const m = s.match(new RegExp(`${mName}\s+(\d{4})`, "i"));
     if (m) return new Date(Number(m[1]), mIdx + 1, 0, 23, 59, 59);
   }
   return null;
+}
+
+function useCountUp(targetValue, enabled) {
+  const [displayValue, setDisplayValue] = useState(targetValue);
+  const prevRef = useRef(targetValue);
+
+  useEffect(() => {
+    const target = Number(targetValue || 0);
+    if (!enabled || !Number.isFinite(target)) {
+      setDisplayValue(target);
+      prevRef.current = target;
+      return;
+    }
+
+    const from = 0;
+    const duration = 650;
+    let rafId = null;
+    const startTime = performance.now();
+
+    const tick = (now) => {
+      const elapsed = now - startTime;
+      const t = Math.min(1, elapsed / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplayValue(from + (target - from) * eased);
+      if (t < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        setDisplayValue(target);
+        prevRef.current = target;
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [targetValue, enabled]);
+
+  return displayValue;
 }
 
 export default function Home({
@@ -99,6 +131,45 @@ export default function Home({
   const [ideas, setIdeas] = useState([]);
   const [plannedTrips, setPlannedTrips] = useState([]);
   const [workouts, setWorkouts] = useState([]);
+
+  const mapRef = useRef(null);
+  const [parallaxOffset, setParallaxOffset] = useState(0);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setPrefersReducedMotion(Boolean(mq.matches));
+    update();
+    if (mq.addEventListener) {
+      mq.addEventListener("change", update);
+      return () => mq.removeEventListener("change", update);
+    }
+    return undefined;
+  }, []);
+
+  const animationsActive = brand?.animationsEnabled !== false && !prefersReducedMotion;
+
+  useEffect(() => {
+    if (!animationsActive) {
+      setParallaxOffset(0);
+      return;
+    }
+    let raf = null;
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        const y = window.scrollY || 0;
+        setParallaxOffset(Math.min(24, Math.max(-12, y * 0.14)));
+        raf = null;
+      });
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [animationsActive]);
 
   useEffect(() => {
     if (!user) return;
@@ -173,10 +244,6 @@ export default function Home({
     year: "numeric",
   });
 
-  // =========================================================================
-  // 1. SOLDI (stessa funzione condivisa di calcolo budget della dashboard Soldi)
-  // =========================================================================
-  const refundsMap = useMemo(() => getLinkedRefundsMap(transactions), [transactions]);
   const activeBudgetPeriod = useMemo(
     () => getBudgetMonthForDate(oggi, transactions, appParams),
     [transactions, appParams]
@@ -199,27 +266,19 @@ export default function Home({
       const d = getTransactionDate(t);
       return d.getFullYear() === currentYear && d.getMonth() === currentMonthIdx;
     });
-
     const monthExpenses = monthTxs.filter((t) => getTransactionTipo(t) === "uscita");
-    const saldoMese = budgetStatus.monthNetBalance;
-
     const pendingSubs = subscriptions
       .filter((s) => isSubscriptionActiveInMonth(s, currentYear, currentMonthIdx))
       .filter((s) => !isSubscriptionChargedInMonth(s, monthExpenses))
       .sort((a, b) => (Number(a.dayOfMonth) || 99) - (Number(b.dayOfMonth) || 99));
 
-    const nextRenewal = pendingSubs[0] || null;
-
     return {
       hasData: monthTxs.length > 0 || subscriptions.length > 0,
-      saldoMese,
-      nextRenewal,
+      saldoMese: budgetStatus.monthNetBalance,
+      nextRenewal: pendingSubs[0] || null,
     };
   }, [transactions, subscriptions, budgetStatus, currentYear, currentMonthIdx]);
 
-  // =========================================================================
-  // 2. FERIE
-  // =========================================================================
   const ferieConfig = useMemo(
     () => buildFerieConfigFromAppParams(rawFerieConfig, appParams),
     [rawFerieConfig, appParams]
@@ -248,443 +307,348 @@ export default function Home({
 
     const ferieGiorniResidue = calcResiduo("ferie_giorni");
     const ferieOreResidue = calcResiduo("ferie_ore");
-
     const boState = computeBancaOreState(bancaOreDoc, ferieRecords);
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const candidates = [];
-
     const scadenzeMap = ferieConfig?.scadenze || {};
     FERIE_CATEGORIES_META.forEach((cat) => {
       if (!cat.consuma || cat.isBancaOre) return;
       const res = calcResiduo(cat.id);
       if (res === null || res <= 0) return;
-      const scadText = scadenzeMap[cat.id]?.scadenza || cat.defaultScadenza;
-      const dt = resolveExpiryDate(scadText, currentYear);
-      if (dt && dt >= today) {
-        candidates.push({ label: cat.nome, date: dt });
-      }
+      const dt = resolveExpiryDate(scadenzeMap[cat.id]?.scadenza || cat.defaultScadenza, currentYear);
+      if (dt && dt >= today) candidates.push({ label: cat.nome, date: dt });
     });
 
     (boState.lotti || []).forEach((lot) => {
       if (lot.residuoDopoPianificati > 0) {
         const dt = new Date(lot.anno + 1, 11, 31, 23, 59, 59);
-        if (dt >= today) {
-          candidates.push({ label: `Banca ore lotto ${lot.anno}`, date: dt });
-        }
+        if (dt >= today) candidates.push({ label: `Banca ore lotto ${lot.anno}`, date: dt });
       }
     });
 
     candidates.sort((a, b) => a.date.getTime() - b.date.getTime());
-    const nextExpiry = candidates[0] || null;
-
-    const hasData =
-      ferieGiorniResidue !== null ||
-      ferieOreResidue !== null ||
-      boState.saldoAttuale !== null;
-
     return {
-      hasData,
+      hasData: ferieGiorniResidue !== null || ferieOreResidue !== null || boState.saldoAttuale !== null,
       ferieGiorniResidue,
       ferieOreResidue,
       bancaOreSaldo: boState.saldoAttuale,
-      nextExpiry,
+      nextExpiry: candidates[0] || null,
     };
   }, [ferieConfig, bancaOreDoc, ferieRecords, currentYear]);
 
-  // =========================================================================
-  // 3. IDEE
-  // =========================================================================
   const ideeSummary = useMemo(() => {
-    const activeIdeas = ideas.filter(
-      (i) => !["Fatta", "Scartata"].includes(i.stato)
-    );
+    const activeIdeas = ideas.filter((i) => !["Fatta", "Scartata"].includes(i.stato));
     const latest3 = [...ideas]
       .sort((a, b) => toMillis(b.createdAt || b.updatedAt) - toMillis(a.createdAt || a.updatedAt))
       .slice(0, 3);
-
-    return {
-      total: ideas.length,
-      activeCount: activeIdeas.length,
-      latest3,
-    };
+    return { total: ideas.length, activeCount: activeIdeas.length, latest3 };
   }, [ideas]);
 
-  // =========================================================================
-  // 4. VIAGGI
-  // =========================================================================
   const viaggiSummary = useMemo(() => {
-    const upcoming = plannedTrips.filter(
-      (t) => !["Fatto", "Annullato"].includes(t.stato)
-    );
+    const upcoming = plannedTrips.filter((t) => !["Fatto", "Annullato"].includes(t.stato));
     const sorted = [...upcoming].sort((a, b) =>
       String(a.meseTarget || "9999-99").localeCompare(String(b.meseTarget || "9999-99"))
     );
-    return {
-      count: upcoming.length,
-      nextTrip: sorted[0] || null,
-    };
+    return { count: upcoming.length, nextTrip: sorted[0] || null };
   }, [plannedTrips]);
 
-  // =========================================================================
-  // 5. PALESTRA
-  // =========================================================================
   const palestraSummary = useMemo(() => {
-    const sorted = [...workouts].sort((a, b) =>
-      String(b.data || "").localeCompare(String(a.data || ""))
-    );
+    const sorted = [...workouts].sort((a, b) => String(b.data || "").localeCompare(String(a.data || "")));
     const monthPrefix = `${currentYear}-${String(currentMonthIdx + 1).padStart(2, "0")}`;
-    const monthCount = workouts.filter((w) =>
-      String(w.data || "").startsWith(monthPrefix)
-    ).length;
-    return {
-      latest: sorted[0] || null,
-      monthCount,
-    };
+    const monthCount = workouts.filter((w) => String(w.data || "").startsWith(monthPrefix)).length;
+    return { latest: sorted[0] || null, monthCount };
   }, [workouts, currentYear, currentMonthIdx]);
+
+  const animatedSaldo = useCountUp(soldiSummary.saldoMese, animationsActive);
+  const animatedFerieDays = useCountUp(ferieSummary.ferieGiorniResidue ?? 0, animationsActive);
+  const animatedIdeeActive = useCountUp(ideeSummary.activeCount, animationsActive);
+  const animatedPalestraMonth = useCountUp(palestraSummary.monthCount, animationsActive);
+
+  const indexRows = [
+    {
+      num: "01",
+      key: "viaggi",
+      testId: "home-card-viaggi",
+      btnId: "home-open-viaggi",
+      tab: APP_SECTIONS.viaggi.defaultTab,
+      title: getSectionName(brand, "viaggi"),
+      metric: viaggiSummary.nextTrip ? viaggiSummary.nextTrip.nome : "Nessun viaggio",
+      metricTestId: "home-viaggi-prossimo",
+      sub: viaggiSummary.nextTrip
+        ? `Periodo: ${viaggiSummary.nextTrip.quando || viaggiSummary.nextTrip.periodo || viaggiSummary.nextTrip.meseProiezione || "da definire"} • ${viaggiSummary.count} attivi`
+        : "Apri per aggiungere il prossimo itinerario",
+    },
+    {
+      num: "02",
+      key: "ferie",
+      testId: "home-card-ferie",
+      btnId: "home-open-ferie",
+      tab: APP_SECTIONS.ferie.defaultTab,
+      title: getSectionName(brand, "ferie"),
+      metric: ferieSummary.hasData
+        ? `${ferieSummary.ferieGiorniResidue !== null ? `${Math.round(animatedFerieDays)} gg` : "da definire"} • ${formatOre(ferieSummary.bancaOreSaldo)}`
+        : "Da configurare",
+      metricTestId: "home-ferie-residue",
+      sub: ferieSummary.nextExpiry
+        ? `Scadenza: ${ferieSummary.nextExpiry.label} (${ferieSummary.nextExpiry.date.toLocaleDateString("it-IT")})`
+        : "Registro assenze, dotazioni e lotti banca ore",
+    },
+    {
+      num: "03",
+      key: "soldi",
+      testId: "home-card-soldi",
+      btnId: "home-open-soldi",
+      tab: APP_SECTIONS.soldi.defaultTab,
+      title: getSectionName(brand, "soldi"),
+      metric: soldiSummary.hasData
+        ? formatCurrency(animatedSaldo, { showPlus: true })
+        : "Nessun dato",
+      metricTestId: "home-soldi-saldo",
+      sub: `Budget ${budgetStatus.period?.label || currentMonthLabel}: ${formatCurrency(budgetStatus.spent)} / ${formatCurrency(budgetStatus.budget)}`,
+    },
+    {
+      num: "04",
+      key: "palestra",
+      testId: "home-card-palestra",
+      btnId: "home-open-palestra",
+      tab: APP_SECTIONS.palestra.defaultTab,
+      title: getSectionName(brand, "palestra"),
+      metric: palestraSummary.latest
+        ? `${Math.round(animatedPalestraMonth)} nel mese`
+        : "Nessun dato",
+      metricTestId: "home-palestra-mese",
+      sub: palestraSummary.latest
+        ? `Ultimo: ${palestraSummary.latest.tipoNome} (${formatIsoDateIt(palestraSummary.latest.data)})`
+        : "Apri per registrare il primo allenamento",
+    },
+    {
+      num: "05",
+      key: "idee",
+      testId: "home-card-idee",
+      btnId: "home-open-idee",
+      tab: APP_SECTIONS.idee.defaultTab,
+      title: getSectionName(brand, "idee"),
+      metric: ideeSummary.total > 0 ? `${Math.round(animatedIdeeActive)} attive` : "Vuota",
+      metricTestId: "home-idee-attive",
+      sub:
+        ideeSummary.latest3.length > 0
+          ? ideeSummary.latest3.map((i) => i.titolo).join(" • ")
+          : "Appunti e proposte condivise",
+    },
+  ];
+
+  const routeDestinationLabel = viaggiSummary.nextTrip
+    ? `Rotta verso: ${viaggiSummary.nextTrip.nome}`
+    : "Rotta verso il prossimo viaggio";
 
   return (
     <div
       id="hub-home-page"
       data-testid="hub-home-page"
-      className="space-y-5 animate-in fade-in duration-500"
+      className="space-y-6 bc-paper-bg"
     >
-      {/* HEADER */}
-      <header className="space-y-1">
-        <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight flex items-center gap-2.5">
-          <HomeIcon className="text-blue-600" size={26} />
-          Home
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-500 font-medium">
-          Panoramica rapida dell'hub ({currentMonthLabel}).
+      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-1 border-b border-slate-200/70">
+        <div>
+          <p className="bc-font-mono text-xs uppercase tracking-widest" style={{ color: "var(--bc-route)" }}>
+            Atlante personale notturno
+          </p>
+          <h1 className="bc-font-serif text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 mt-0.5">
+            {brand?.appName || "Basecamp"}
+          </h1>
+        </div>
+        <p className="bc-font-mono text-xs text-slate-500 capitalize">
+          {currentMonthLabel}
         </p>
       </header>
 
-      {/* GRIGLIA CARD: 1 COLONNA SU TELEFONO, 2 SU DESKTOP */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* CARD 1: SOLDI */}
-        <Card
-          id="home-card-soldi"
-          data-testid="home-card-soldi"
-          className="border border-slate-100 shadow-lg rounded-[2rem] bg-white flex flex-col justify-between"
+      <section
+        ref={mapRef}
+        aria-label="Mappa topografica del prossimo viaggio"
+        className="relative overflow-hidden rounded-[2rem] border border-slate-200 bg-slate-900 shadow-xl"
+      >
+        <div
+          style={{ transform: `translate3d(0, ${parallaxOffset}px, 0)` }}
+          className="transition-transform duration-150 ease-out"
         >
-          <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
-            <CardTitle className="text-base font-black text-slate-900 flex items-center gap-2">
-              <div className="p-2 rounded-xl bg-blue-50 text-blue-600">
-                <SectionIcon section="soldi" variant={secIcons.soldi} size={18} />
-              </div>
-              {getSectionName(brand, "soldi")}
-            </CardTitle>
-            <Button
-              id="home-open-soldi"
-              data-testid="home-open-soldi"
-              type="button"
-              variant="outline"
-              onClick={() => onOpenTab(APP_SECTIONS.soldi.defaultTab)}
-              className="min-h-[44px] px-4 rounded-xl text-xs font-black"
-            >
-              Apri <ArrowRight size={14} className="ml-1.5" />
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-2.5 pt-2 text-xs">
-            {!soldiSummary.hasData ? (
-              <p className="text-slate-500 font-semibold py-2">
-                Nessun movimento registrato in questo mese. Apri per iniziare.
-              </p>
-            ) : (
-              <>
-                <div className="flex justify-between items-baseline gap-2 p-2.5 rounded-xl bg-slate-50">
-                  <span className="text-slate-500 font-bold">Saldo {currentMonthLabel}</span>
-                  <span
-                    data-testid="home-soldi-saldo"
-                    className={`font-black text-sm ${
-                      soldiSummary.saldoMese >= 0 ? "text-emerald-600" : "text-rose-600"
-                    }`}
-                  >
-                    {formatCurrency(soldiSummary.saldoMese, { showPlus: true })}
-                  </span>
-                </div>
-                <div className="flex justify-between items-baseline gap-2 p-2.5 rounded-xl bg-slate-50">
-                  <span className="text-slate-500 font-bold">Budget usato ({budgetStatus.period?.labelWithStatus || budgetStatus.period?.label})</span>
-                  <span
-                    data-testid="home-soldi-budget"
-                    className={`font-black ${
-                      budgetStatus.isOverBudget ? "text-rose-600" : "text-slate-900"
-                    }`}
-                  >
-                    {formatCurrency(budgetStatus.spent)} / {formatCurrency(budgetStatus.budget)}
-                    {budgetStatus.percent !== null ? ` (${budgetStatus.percent}%)` : ""}
-                  </span>
-                </div>
-                <div className="flex justify-between items-baseline gap-2 p-2.5 rounded-xl bg-slate-50">
-                  <span className="text-slate-500 font-bold">Prossimo rinnovo fisso</span>
-                  <span data-testid="home-soldi-rinnovo" className="font-bold text-slate-800 text-right">
-                    {soldiSummary.nextRenewal
-                      ? `${soldiSummary.nextRenewal.name}${
-                          soldiSummary.nextRenewal.dayOfMonth
-                            ? ` (giorno ${soldiSummary.nextRenewal.dayOfMonth})`
-                            : ""
-                        } — ${formatCurrency(soldiSummary.nextRenewal.amount)}`
-                      : "Tutti già addebitati"}
-                  </span>
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+          <svg
+            viewBox="0 0 800 220"
+            className="w-full h-44 sm:h-52 block"
+            role="img"
+            aria-label="Curve di livello, freccia del nord e linea tratteggiata del percorso"
+          >
+            <path
+              d="M-30 165 Q 140 80 310 135 T 640 95 T 840 130"
+              fill="none"
+              stroke="var(--bc-accent)"
+              strokeOpacity="0.38"
+              strokeWidth="1.4"
+              className="bc-contour-path"
+            />
+            <path
+              d="M-20 192 Q 190 118 360 162 T 700 124 T 850 155"
+              fill="none"
+              stroke="var(--bc-accent)"
+              strokeOpacity="0.28"
+              strokeWidth="1.2"
+              className="bc-contour-path"
+            />
+            <path
+              d="M40 70 Q 220 25 410 75 T 760 55"
+              fill="none"
+              stroke="var(--bc-accent)"
+              strokeOpacity="0.24"
+              strokeWidth="1.1"
+              className="bc-contour-path"
+            />
+            <path
+              d="M72 178 C 195 142, 265 88, 405 110 C 530 130, 600 72, 728 62"
+              fill="none"
+              stroke="var(--bc-route)"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              className="bc-route-dash"
+            />
+            <circle cx="72" cy="178" r="5" fill="var(--bc-accent)" />
+            <circle cx="728" cy="62" r="6" fill="var(--bc-route)" />
+            <g transform="translate(744, 152)">
+              <circle cx="0" cy="0" r="22" fill="var(--bc-surface)" stroke="var(--bc-border)" strokeWidth="1.2" />
+              <g className="bc-compass-needle">
+                <polygon points="0,-15 5,2 0,-2 -5,2" fill="var(--bc-route)" />
+                <polygon points="0,15 5,-2 0,2 -5,-2" fill="var(--bc-text)" fillOpacity="0.65" />
+              </g>
+              <text
+                x="0"
+                y="-26"
+                textAnchor="middle"
+                fill="var(--bc-text)"
+                fontSize="11"
+                fontFamily="JetBrains Mono, monospace"
+              >
+                N
+              </text>
+            </g>
+          </svg>
+        </div>
 
-        {/* CARD 2: FERIE */}
-        <Card
-          id="home-card-ferie"
-          data-testid="home-card-ferie"
-          className="border border-slate-100 shadow-lg rounded-[2rem] bg-white flex flex-col justify-between"
-        >
-          <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
-            <CardTitle className="text-base font-black text-slate-900 flex items-center gap-2">
-              <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600">
-                <SectionIcon section="ferie" variant={secIcons.ferie} size={18} />
-              </div>
-              {getSectionName(brand, "ferie")}
-            </CardTitle>
-            <Button
-              id="home-open-ferie"
-              data-testid="home-open-ferie"
-              type="button"
-              variant="outline"
-              onClick={() => onOpenTab(APP_SECTIONS.ferie.defaultTab)}
-              className="min-h-[44px] px-4 rounded-xl text-xs font-black"
-            >
-              Apri <ArrowRight size={14} className="ml-1.5" />
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-2.5 pt-2 text-xs">
-            {!ferieSummary.hasData ? (
-              <p className="text-slate-500 font-semibold py-2">
-                Nessun dato ferie configurato. Apri per iniziare.
-              </p>
-            ) : (
-              <>
-                <div className="flex justify-between items-baseline gap-2 p-2.5 rounded-xl bg-slate-50">
-                  <span className="text-slate-500 font-bold">Ferie residue ({currentYear})</span>
-                  <span data-testid="home-ferie-residue" className="font-black text-slate-900">
-                    {ferieSummary.ferieGiorniResidue !== null
-                      ? `${ferieSummary.ferieGiorniResidue} gg`
-                      : "da definire"}{" "}
-                    •{" "}
-                    {ferieSummary.ferieOreResidue !== null
-                      ? `${ferieSummary.ferieOreResidue} ore`
-                      : "da definire"}
-                  </span>
-                </div>
-                <div className="flex justify-between items-baseline gap-2 p-2.5 rounded-xl bg-slate-50">
-                  <span className="text-slate-500 font-bold">Saldo banca ore</span>
-                  <span data-testid="home-banca-ore" className="font-black text-emerald-700">
-                    {formatOre(ferieSummary.bancaOreSaldo)}
-                  </span>
-                </div>
-                <div className="flex justify-between items-baseline gap-2 p-2.5 rounded-xl bg-slate-50">
-                  <span className="text-slate-500 font-bold">Prossima scadenza</span>
-                  <span data-testid="home-ferie-scadenza" className="font-bold text-slate-800 text-right">
-                    {ferieSummary.nextExpiry
-                      ? `${ferieSummary.nextExpiry.label} (${ferieSummary.nextExpiry.date.toLocaleDateString("it-IT")})`
-                      : "Nessuna in arrivo"}
-                  </span>
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+        <div className="px-5 py-3 border-t border-slate-200/70 flex flex-wrap items-center justify-between gap-2 bg-white/90">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+            <Compass size={15} style={{ color: "var(--bc-route)" }} />
+            <span data-testid="home-route-label">{routeDestinationLabel}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onOpenTab(APP_SECTIONS.viaggi.defaultTab)}
+            className="min-h-[44px] px-3 py-1 rounded-xl text-xs font-black inline-flex items-center gap-1.5 bc-tab-active"
+          >
+            Apri rotta <ArrowRight size={14} />
+          </button>
+        </div>
+      </section>
 
-        {/* CARD 3: IDEE */}
-        <Card
-          id="home-card-idee"
-          data-testid="home-card-idee"
-          className="border border-slate-100 shadow-lg rounded-[2rem] bg-white flex flex-col justify-between"
-        >
-          <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
-            <CardTitle className="text-base font-black text-slate-900 flex items-center gap-2">
-              <div className="p-2 rounded-xl bg-amber-50 text-amber-600">
-                <SectionIcon section="idee" variant={secIcons.idee} size={18} />
-              </div>
-              {getSectionName(brand, "idee")}
-            </CardTitle>
-            <Button
-              id="home-open-idee"
-              data-testid="home-open-idee"
-              type="button"
-              variant="outline"
-              onClick={() => onOpenTab(APP_SECTIONS.idee.defaultTab)}
-              className="min-h-[44px] px-4 rounded-xl text-xs font-black"
-            >
-              Apri <ArrowRight size={14} className="ml-1.5" />
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-2.5 pt-2 text-xs">
-            {ideeSummary.total === 0 ? (
-              <p className="text-slate-500 font-semibold py-2">
-                Nessuna idea ancora. Apri per aggiungere la prima.
-              </p>
-            ) : (
-              <>
-                <div className="flex justify-between items-center p-2.5 rounded-xl bg-slate-50">
-                  <span className="text-slate-500 font-bold">Idee attive</span>
-                  <Badge
-                    data-testid="home-idee-attive"
-                    className="bg-slate-900 text-white border-none text-xs font-black"
-                  >
-                    {ideeSummary.activeCount}
-                  </Badge>
-                </div>
-                <div className="p-2.5 rounded-xl bg-slate-50 space-y-1">
-                  <p className="text-xs font-black uppercase text-slate-400">
-                    Ultime 3 aggiunte
-                  </p>
-                  <ul data-testid="home-idee-ultime" className="space-y-1">
-                    {ideeSummary.latest3.map((idea) => (
-                      <li key={idea.id} className="font-bold text-slate-800 truncate">
-                        • {idea.titolo}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+      <section aria-label="Indice delle sezioni" className="space-y-2.5">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="bc-font-mono text-xs uppercase tracking-widest text-slate-500">
+            Indice dell&apos;atlante
+          </h2>
+          <Badge className="bc-font-mono border-none bg-slate-100 text-slate-800">
+            5 sezioni
+          </Badge>
+        </div>
 
-        {/* CARD 4: VIAGGI */}
-        <Card
-          id="home-card-viaggi"
-          data-testid="home-card-viaggi"
-          className="border border-slate-100 shadow-lg rounded-[2rem] bg-white flex flex-col justify-between"
-        >
-          <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
-            <CardTitle className="text-base font-black text-slate-900 flex items-center gap-2">
-              <div className="p-2 rounded-xl bg-teal-50 text-teal-600">
-                <SectionIcon section="viaggi" variant={secIcons.viaggi} size={18} />
-              </div>
-              {getSectionName(brand, "viaggi")}
-            </CardTitle>
-            <Button
-              id="home-open-viaggi"
-              data-testid="home-open-viaggi"
-              type="button"
-              variant="outline"
-              onClick={() => onOpenTab(APP_SECTIONS.viaggi.defaultTab)}
-              className="min-h-[44px] px-4 rounded-xl text-xs font-black"
+        <div className="flex flex-col gap-2.5">
+          {indexRows.map((row) => (
+            <Card
+              key={row.key}
+              id={row.testId}
+              data-testid={row.testId}
+              className="bc-atlas-row border border-slate-200 rounded-2xl bg-white shadow-sm overflow-hidden"
             >
-              Apri <ArrowRight size={14} className="ml-1.5" />
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-2.5 pt-2 text-xs">
-            {!viaggiSummary.nextTrip ? (
-              <p className="text-slate-500 font-semibold py-2">
-                Nessun viaggio pianificato al momento. Apri per aggiungerne uno.
-              </p>
-            ) : (
-              <>
-                <div className="p-2.5 rounded-xl bg-slate-50 space-y-1">
-                  <p className="text-xs font-black uppercase text-slate-400">
-                    Prossimo viaggio in programma
-                  </p>
-                  <p data-testid="home-viaggi-prossimo" className="text-sm font-black text-slate-900">
-                    {viaggiSummary.nextTrip.nome}
-                  </p>
-                  <p data-testid="home-viaggi-periodo" className="text-xs font-bold text-teal-700">
-                    Periodo: {viaggiSummary.nextTrip.quando || viaggiSummary.nextTrip.periodo || viaggiSummary.nextTrip.meseProiezione || "da definire"}
-                  </p>
-                </div>
-                <p className="text-xs text-slate-500 font-semibold px-1">
-                  {viaggiSummary.count}{" "}
-                  {viaggiSummary.count === 1 ? "viaggio attivo" : "viaggi attivi"} in programma
-                </p>
-              </>
-            )}
-          </CardContent>
-        </Card>
+              <CardContent className="p-0">
+                <button
+                  id={row.btnId}
+                  data-testid={row.btnId}
+                  type="button"
+                  onClick={() => onOpenTab(row.tab)}
+                  className="w-full min-h-[60px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className="bc-font-mono text-sm font-bold shrink-0"
+                      style={{ color: "var(--bc-route)" }}
+                    >
+                      {row.num}
+                    </span>
+                    <span className="p-2 rounded-xl bg-slate-50 text-slate-900 shrink-0">
+                      <SectionIcon
+                        section={row.key}
+                        variant={secIcons[row.key]}
+                        size={17}
+                        color="var(--bc-accent)"
+                      />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="bc-font-serif text-lg sm:text-xl font-bold text-slate-900 leading-tight truncate">
+                        {row.title}
+                      </p>
+                      <p className="text-xs text-slate-500 truncate mt-0.5">
+                        {row.sub}
+                      </p>
+                    </div>
+                  </div>
 
-        {/* CARD 5: PALESTRA */}
-        <Card
-          id="home-card-palestra"
-          data-testid="home-card-palestra"
-          className="border border-slate-100 shadow-lg rounded-[2rem] bg-white flex flex-col justify-between"
-        >
-          <CardHeader className="pb-2 flex flex-row items-center justify-between gap-2">
-            <CardTitle className="text-base font-black text-slate-900 flex items-center gap-2">
-              <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
-                <SectionIcon section="palestra" variant={secIcons.palestra} size={18} />
-              </div>
-              {getSectionName(brand, "palestra")}
-            </CardTitle>
-            <Button
-              id="home-open-palestra"
-              data-testid="home-open-palestra"
-              type="button"
-              variant="outline"
-              onClick={() => onOpenTab(APP_SECTIONS.palestra.defaultTab)}
-              className="min-h-[44px] px-4 rounded-xl text-xs font-black"
-            >
-              Apri <ArrowRight size={14} className="ml-1.5" />
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-2.5 pt-2 text-xs">
-            {!palestraSummary.latest ? (
-              <p className="text-slate-500 font-semibold py-2">
-                Nessun allenamento ancora registrato. Apri per iniziare.
-              </p>
-            ) : (
-              <>
-                <div className="flex justify-between items-baseline gap-2 p-2.5 rounded-xl bg-slate-50">
-                  <span className="text-slate-500 font-bold">Ultimo allenamento</span>
-                  <span data-testid="home-palestra-ultimo" className="font-black text-slate-900 text-right">
-                    {palestraSummary.latest.tipoNome} ({formatIsoDateIt(palestraSummary.latest.data)})
-                  </span>
-                </div>
-                <div className="flex justify-between items-baseline gap-2 p-2.5 rounded-xl bg-slate-50">
-                  <span className="text-slate-500 font-bold">Allenamenti in {currentMonthLabel}</span>
-                  <span data-testid="home-palestra-mese" className="font-black text-indigo-700">
-                    {palestraSummary.monthCount}
-                  </span>
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <span
+                      data-testid={row.metricTestId}
+                      className="bc-font-mono text-xs sm:text-sm font-bold text-slate-900 text-right"
+                    >
+                      {row.metric}
+                    </span>
+                    <ArrowRight size={16} className="text-slate-500 shrink-0" />
+                  </div>
+                </button>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </section>
 
-        {/* CARD 6: IMPOSTAZIONI (SOLO LINK, NESSUN NUMERO) */}
-        <Card
-          id="home-card-impostazioni"
-          data-testid="home-card-impostazioni"
-          className="border border-slate-100 shadow-lg rounded-[2rem] bg-white md:col-span-2"
-        >
-          <CardContent className="p-5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-slate-100 text-slate-700">
-                <SectionIcon section="impostazioni" variant={secIcons.impostazioni} size={20} />
-              </div>
-              <div>
-                <p className="text-base font-black text-slate-900">
+      <Card
+        id="home-card-impostazioni"
+        data-testid="home-card-impostazioni"
+        className="bc-atlas-row border border-slate-200 rounded-2xl bg-white shadow-sm"
+      >
+        <CardContent className="p-0">
+          <button
+            id="home-open-impostazioni"
+            data-testid="home-open-impostazioni"
+            type="button"
+            onClick={() => onOpenTab(APP_SECTIONS.impostazioni.defaultTab)}
+            className="w-full min-h-[56px] px-4 sm:px-5 py-3 flex items-center justify-between gap-3 text-left"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="p-2 rounded-xl bg-slate-50 text-slate-900 shrink-0">
+                <SectionIcon
+                  section="impostazioni"
+                  variant={secIcons.impostazioni}
+                  size={17}
+                  color="var(--bc-accent)"
+                />
+              </span>
+              <div className="min-w-0">
+                <p className="bc-font-serif text-base sm:text-lg font-bold text-slate-900 truncate">
                   {getSectionName(brand, "impostazioni")}
                 </p>
-                <p className="text-xs text-slate-500 font-medium">
-                  Parametri dell'app, conti, backup JSON/CSV e preferenze.
+                <p className="text-xs text-slate-500 truncate">
+                  Colori, animazioni, parametri, conti e backup.
                 </p>
               </div>
             </div>
-            <Button
-              id="home-open-impostazioni"
-              data-testid="home-open-impostazioni"
-              type="button"
-              variant="outline"
-              onClick={() => onOpenTab(APP_SECTIONS.impostazioni.defaultTab)}
-              className="min-h-[44px] px-5 rounded-xl text-xs font-black shrink-0"
-            >
-              Apri <ArrowRight size={14} className="ml-1.5" />
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
+            <ArrowRight size={16} className="text-slate-500 shrink-0" />
+          </button>
+        </CardContent>
+      </Card>
     </div>
   );
 }

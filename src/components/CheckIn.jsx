@@ -211,7 +211,7 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
     const extraBudgetSpent = status.extraBudgetSpent;
     const budget = status.budget;
     const remaining = status.remaining;
-    const periodLabel = status.period?.labelWithStatus || status.period?.label || "";
+    const periodLabel = status.period?.label || "";
     return {
       spent,
       extraBudgetSpent,
