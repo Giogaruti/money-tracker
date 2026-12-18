@@ -38,8 +38,6 @@ import { formatCurrency,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
-  getCurrentSalaryPeriod,
-  getSalaryPeriodByEndMonth,
 } from '../utils/financeUtils';
 import {
   areDescriptionsSimilar,
@@ -172,19 +170,14 @@ export default function Abbonamenti({ transactions = [] }) {
   const user = auth.currentUser;
 
   const oggi = new Date();
-  const currentPeriod = useMemo(
-    () => getCurrentSalaryPeriod(transactions, null, oggi),
-    [transactions]
-  );
-  const currentMonthKey = `${currentPeriod.monthIdx}-${currentPeriod.year}`;
+  const currentMonthKey = `${oggi.getMonth()}-${oggi.getFullYear()}`;
   const [selectedMonth, setSelectedMonth] = useState(currentMonthKey);
   const [selectedMonthIdx, selectedYear] = selectedMonth.split('-').map(Number);
 
-  const selectedPeriod = useMemo(
-    () => getSalaryPeriodByEndMonth(selectedYear, selectedMonthIdx, transactions, null),
-    [selectedYear, selectedMonthIdx, transactions]
+  const selectedMonthLabel = new Date(selectedYear, selectedMonthIdx, 1).toLocaleDateString(
+    'it-IT',
+    { month: 'long', year: 'numeric' }
   );
-  const selectedMonthLabel = selectedPeriod.label;
 
   // 1. Carica rinnovi ricorrenti da Firestore
   useEffect(() => {

@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { userQuery, userConfigDoc } from "../utils/userScope";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import {
   doc,
   setDoc,
+  collection,
+  query,
   onSnapshot,
   Timestamp,
 } from "firebase/firestore";
@@ -44,8 +46,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { getAuthorName } from "../utils/authUser";
-import {
-  formatCurrency,
+import { formatCurrency,
   getMonthlyBudget,
   computeMonthlyBudgetStatus,
   getBudgetMonthForDate,
@@ -78,15 +79,6 @@ const BUDGET_MONTHS = [
   { key: "2027-11", year: 2027, monthIdx: 10, label: "Novembre 2027", historical: false },
   { key: "2027-12", year: 2027, monthIdx: 11, label: "Dicembre 2027", historical: false },
 ];
-
-function formatMonthLabelFromEndDate(endDate, fallbackLabel = "") {
-  if (endDate instanceof Date && !Number.isNaN(endDate.getTime())) {
-    const monthName = endDate.toLocaleDateString("it-IT", { month: "long" });
-    const capitalized = monthName ? `${monthName.charAt(0).toUpperCase()}${monthName.slice(1)}` : "";
-    return `${capitalized} ${endDate.getFullYear()}`.trim();
-  }
-  return fallbackLabel;
-}
 
 function createInitialBudgetDoc() {
   return {
@@ -165,17 +157,10 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
   const currentYear = activeBudgetPeriod.year;
   const currentMonthIdx = activeBudgetPeriod.monthIdx;
   const currentMonthKey = activeBudgetPeriod.monthKey;
-  const currentMonthLabel = useMemo(
-    () =>
-      formatMonthLabelFromEndDate(
-        activeBudgetPeriod?.endDate,
-        new Date(currentYear, currentMonthIdx, 1).toLocaleDateString("it-IT", {
-          month: "long",
-          year: "numeric",
-        })
-      ),
-    [activeBudgetPeriod, currentYear, currentMonthIdx]
-  );
+  const currentMonthLabel = new Date(currentYear, currentMonthIdx, 1).toLocaleDateString("it-IT", {
+    month: "long",
+    year: "numeric",
+  });
 
   const monthlyBudget = getMonthlyBudget(settings, appParams, currentMonthKey);
   const sogliaSemaforo = getSogliaSemaforo(appParams);
@@ -244,11 +229,8 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
           ? Math.round((monthBudgetVal - spent + Number.EPSILON) * 100) / 100
           : null;
 
-      const displayLabel = formatMonthLabelFromEndDate(status.period?.endDate, m.label);
-
       return {
         ...m,
-        label: displayLabel,
         budget: monthBudgetVal,
         period: status.period,
         autoSpent,
@@ -350,16 +332,8 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
       }
     }
 
-    const prospettivaLabel = formatMonthLabelFromEndDate(
-      currentStatus.period?.endDate,
-      currentMonthLabel
-    );
-    const periodDisplayLabel = currentStatus.period?.shortRange
-      ? `${prospettivaLabel}, ${currentStatus.period.shortRange}`
-      : currentStatus.period?.label || currentMonthLabel;
-
     return {
-      period: { ...currentStatus.period, label: periodDisplayLabel },
+      period: currentStatus.period,
       speseRegistrate,
       budgetResiduo,
       rinnoviDaRiservare,
@@ -368,7 +342,7 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
       chiusuraPrevista,
       giudizio,
     };
-  }, [transactions, subscriptions, refundsMap, monthlyBudget, sogliaSemaforo, currentYear, currentMonthIdx, currentMonthLabel]);
+  }, [transactions, subscriptions, refundsMap, monthlyBudget, sogliaSemaforo, currentYear, currentMonthIdx]);
 
   // BUSTE EXTRA (da appParams se presente, altrimenti budgetDoc)
   const effectiveBusteList = useMemo(() => {
@@ -597,7 +571,7 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
             <div>
               <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">
-                Prospettiva — {prospettiva.period?.label || currentMonthLabel} (Budget: {formatEuro(monthlyBudget)})
+                Prospettiva — {currentMonthLabel} • {prospettiva.period?.labelWithStatus || prospettiva.period?.label} (Budget: {formatEuro(monthlyBudget)})
               </p>
               <div className="flex items-center gap-2.5 mt-1.5">
                 {prospettiva.giudizio.tone === "green" && (
@@ -654,10 +628,7 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
                 <div key={b.id} className="p-5 rounded-3xl bg-slate-50 border border-slate-100 space-y-3">
                   <div className="flex justify-between items-start gap-2">
                     <div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="font-black text-slate-900 text-base">{b.nome}</p>
-                        <Badge className="bg-slate-100 text-slate-600 border-none text-[9px] font-black uppercase">busta a calendario</Badge>
-                      </div>
+                      <p className="font-black text-slate-900 text-base">{b.nome}</p>
                       {(b.dataInizio || b.dataFine) && (
                         <p className="text-[10px] font-bold text-slate-400 flex items-center gap-1 mt-0.5">
                           <Calendar size={10} />
@@ -934,3 +905,5 @@ function MetricBox({ label, value, sub, accent = "text-white" }) {
     </div>
   );
 }
+
+

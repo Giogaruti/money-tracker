@@ -34,7 +34,6 @@ import {
   PinOff,
   Edit2,
   Trash2,
-  Plane,
   MessageSquare,
   Send,
   Calendar,

@@ -287,52 +287,6 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
           ))}
         </div>
 
-        {/* COLORE PERCORSO + INTERRUTTORE ANIMAZIONI */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-            <Label htmlFor="brand-route-color" className="text-xs font-black uppercase text-slate-400">
-              Colore percorso / dettagli mappa
-            </Label>
-            <div className="flex items-center gap-2">
-              <input
-                id="brand-route-color"
-                data-testid="brand-route-color"
-                name="routeColor"
-                type="color"
-                value={form.routeColor || "#d97742"}
-                onChange={(e) => updateForm({ routeColor: e.target.value })}
-                className="h-10 w-12 rounded-xl border border-slate-300 cursor-pointer bg-transparent p-0.5 shrink-0"
-              />
-              <Input
-                value={form.routeColor || "#d97742"}
-                onChange={(e) => updateForm({ routeColor: e.target.value })}
-                className="h-10 bg-white border-slate-200 rounded-xl text-xs font-mono font-bold"
-              />
-            </div>
-          </div>
-
-          <label
-            htmlFor="brand-animations-toggle"
-            className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 cursor-pointer"
-          >
-            <div>
-              <p className="text-xs font-black uppercase text-slate-800">Animazioni</p>
-              <p className="text-xs text-slate-500">
-                Curve di livello, linea di percorso, bussola e transizioni
-              </p>
-            </div>
-            <input
-              id="brand-animations-toggle"
-              data-testid="brand-animations-toggle"
-              name="animationsEnabled"
-              type="checkbox"
-              checked={form.animationsEnabled !== false}
-              onChange={(e) => updateForm({ animationsEnabled: e.target.checked })}
-              className="h-5 w-5 accent-emerald-500 rounded cursor-pointer shrink-0"
-            />
-          </label>
-        </div>
-
         {/* VARIANTE LOGO PRINCIPALE BASECAMP */}
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -703,4 +657,3 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
     </Card>
   );
 }
-
