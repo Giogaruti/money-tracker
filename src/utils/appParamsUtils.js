@@ -964,6 +964,6 @@ export function formatAppParamsPlainText(rawParams) {
     `  - Ordine consumo lotti: ${p.bancaOre.ordineScalo.valore === "recente_prima" ? "più recente prima" : "chi scade prima (FIFO)"}`,
   ];
 
-  return lines.join("
-");
+  return lines.join("\n");
 }
+

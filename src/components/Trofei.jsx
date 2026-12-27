@@ -61,7 +61,7 @@ export default function Trofei({ transactions, settings, appParams = null }) {
       { id: 'd_master', tier: 'diamond', title: 'Magnate di Wall Street', desc: 'Supera quota 250 transazioni totali registrate.', icon: Crown, unlocked: totalTransactionsCount >= 250 },
       { id: 'd_rich', tier: 'diamond', title: 'Tesoriere Supremo', desc: 'Accumula 20 versamenti di risparmio o nei tuoi obiettivi.', icon: Gem, unlocked: savings.length >= 20 },
       { id: 'ee_matrix', tier: 'secret', title: 'Glitch nel Matrix', desc: 'Inserisci un importo composto da cifre tutte uguali (es. 55, 333€).', icon: Dices, unlocked: hasRepeatingDigits },
-      { id: 'ee_night', tier: 'secret', title: 'Shopping Notturno', desc: 'Registra una spesa di categoria "shopping" in piena notte (tra l'1:00 e le 4:00).', icon: Moon, unlocked: hasMidnightShopping },
+      { id: 'ee_night', tier: 'secret', title: 'Shopping Notturno', desc: 'Registra una spesa di categoria "shopping" in piena notte (tra l\'1:00 e le 4:00).', icon: Moon, unlocked: hasMidnightShopping },
       { id: 'ee_lucky', tier: 'secret', title: 'Numero della Fortuna', desc: 'Inserisci un importo magico (es. 42, 777€ o cifre con la combinazione 69).', icon: Ghost, unlocked: hasLuckyNumber },
       { id: 'ee_broke', tier: 'secret', title: 'Bancarotta Virtuale', desc: 'Registra una transazione di spesa superiore a 1.000€ in un sol colpo.', icon: Skull, unlocked: expenses.some((t) => t.amount >= 1000) }
     ];
@@ -129,3 +129,4 @@ export default function Trofei({ transactions, settings, appParams = null }) {
     </div>
   );
 }
+
