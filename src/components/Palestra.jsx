@@ -403,7 +403,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
   }
 
   return (
-    <div id="palestra-page" data-testid="palestra-page" className="space-y-6 animate-in fade-in duration-500 pb-20">
+    <div id="palestra-page" data-testid="palestra-page" className="space-y-6 bc-section-enter pb-20">
       <header className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
@@ -1221,4 +1221,5 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
     </div>
   );
 }
+
 

@@ -18,6 +18,7 @@ import {
 } from "../utils/brandUtils";
 import { SectionIcon } from "./BrandIcons";
 import Logo from "./Logo";
+import { ANIMATION_LEVELS, getAnimationsPref, applyAnimationsPref } from "../utils/animationsPref";
 
 export default function ImpostazioniBrand({ user, brand: currentBrand }) {
   const [form, setForm] = useState(() => mergeBrandWithDefaults(currentBrand));
@@ -254,6 +255,94 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
               </p>
             </div>
           </div>
+        </div>
+
+        {/* CONTROLLI TEMA ATLANTE (PASSO 5): densità movimento, motivo grafico, tavola Home */}
+        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3" data-testid="brand-atlas-theme-controls">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <Label className="text-xs font-black uppercase text-slate-400">
+                Tema Atlante — Movimento, Motivo e Tavola Home
+              </Label>
+              <p className="text-xs text-slate-500">
+                Salvati insieme al brand senza modificare stipendio, PAC, budget o altri parametri.
+              </p>
+            </div>
+            <span className="text-xs font-bold text-emerald-400" data-testid="brand-atlas-live-preview">
+              Anteprima: {form.motionDensity || "normale"} · {form.motif || "contours"} · {form.homePlate || "atlante"}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-1">
+              <Label htmlFor="brand-motion-density" className="text-xs font-bold text-slate-500">
+                Densità del movimento
+              </Label>
+              <select
+                id="brand-motion-density"
+                data-testid="brand-motion-density"
+                value={form.motionDensity || "normale"}
+                onChange={(e) => updateForm({ motionDensity: e.target.value })}
+                className="w-full h-10 px-3 rounded-xl text-xs font-bold"
+              >
+                <option value="normale">Normale</option>
+                <option value="ridotta">Ridotta</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="brand-motif" className="text-xs font-bold text-slate-500">
+                Motivo grafico
+              </Label>
+              <select
+                id="brand-motif"
+                data-testid="brand-motif"
+                value={form.motif || "contours"}
+                onChange={(e) => updateForm({ motif: e.target.value })}
+                className="w-full h-10 px-3 rounded-xl text-xs font-bold"
+              >
+                <option value="contours">Isoipse</option>
+                <option value="grid">Griglia cartografica</option>
+                <option value="plain">Pulito</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="brand-home-plate" className="text-xs font-bold text-slate-500">
+                Tavola della Home
+              </Label>
+              <select
+                id="brand-home-plate"
+                data-testid="brand-home-plate"
+                value={form.homePlate || "atlante"}
+                onChange={(e) => updateForm({ homePlate: e.target.value })}
+                className="w-full h-10 px-3 rounded-xl text-xs font-bold"
+              >
+                <option value="atlante">Tavola I — Atlante</option>
+                <option value="rotta">Tavola II — Rotta</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {/* ANIMAZIONI (PREFERENZA LOCALE — PASSO 14) */}
+        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3" data-testid="brand-animations-pref">
+          <div className="space-y-0.5">
+            <Label htmlFor="brand-animations-select" className="text-xs font-black uppercase text-slate-400">
+              Animazioni (preferenza locale)
+            </Label>
+            <p className="text-xs text-slate-500">
+              Salvata in locale sul dispositivo (non scrive su Firestore). Rispetta sempre la riduzione del sistema.
+            </p>
+          </div>
+          <select
+            id="brand-animations-select"
+            data-testid="brand-animations-select"
+            defaultValue={getAnimationsPref()}
+            onChange={(e) => applyAnimationsPref(e.target.value)}
+            className="h-10 px-3 rounded-xl text-xs font-bold shrink-0"
+          >
+            {ANIMATION_LEVELS.map((lvl) => (
+              <option key={lvl.id} value={lvl.id}>{lvl.label}</option>
+            ))}
+          </select>
         </div>
 
         {/* 3 SELETTORI COLORE */}
@@ -657,3 +746,4 @@ export default function ImpostazioniBrand({ user, brand: currentBrand }) {
     </Card>
   );
 }
+

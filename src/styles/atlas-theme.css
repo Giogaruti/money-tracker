@@ -1,0 +1,207 @@
+/* Basecamp Atlas Theme Tokens & Shared Primitives (Passi 5-15) */
+:root {
+  --bc-ink-bg: #121518;
+  --bc-paper-surface: #181c20;
+  --bc-paper-elevated: #20262c;
+  --bc-paper-grain: rgba(244, 239, 230, 0.025);
+  --bc-cream-text: #f3ede2;
+  --bc-sepia-muted: #b8afa0;
+  --bc-forest: #2e6f56;
+  --bc-forest-soft: rgba(46, 111, 86, 0.2);
+  --bc-terracotta: #c86d51;
+  --bc-terracotta-soft: rgba(200, 109, 81, 0.2);
+  --bc-rule: rgba(243, 237, 226, 0.14);
+  --bc-rule-strong: rgba(243, 237, 226, 0.28);
+  --bc-focus: #68b698;
+  --bc-ok: #469c7a;
+  --bc-warn: #d49b4b;
+  --bc-err: #c95d57;
+  --bc-closed: #6c737a;
+
+  --bc-font-serif: "Fraunces", "Playfair Display", Georgia, Cambria, "Times New Roman", serif;
+  --bc-font-sans: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --bc-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+
+  --bc-motion-duration: 240ms;
+  --bc-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-motion-density="reduced"],
+[data-animations="off"] {
+  --bc-motion-duration: 0ms;
+}
+
+[data-animations="subtle"] {
+  --bc-motion-duration: 140ms;
+}
+
+.bc-atlas-shell {
+  font-family: var(--bc-font-sans);
+  background-color: var(--bc-bg, var(--bc-ink-bg));
+  background-image:
+    radial-gradient(rgba(243, 237, 226, 0.03) 1px, transparent 0),
+    radial-gradient(rgba(243, 237, 226, 0.02) 1px, transparent 0);
+  background-size: 24px 24px;
+  background-position: 0 0, 12px 12px;
+  color: var(--bc-text, var(--bc-cream-text));
+  overflow-x: clip;
+}
+
+.bc-font-serif {
+  font-family: var(--bc-font-serif);
+}
+
+.bc-tabular {
+  font-variant-numeric: tabular-nums;
+  font-family: var(--bc-font-mono);
+}
+
+.bc-focus-ring:focus-visible,
+.basecamp-theme button:focus-visible,
+.basecamp-theme a:focus-visible,
+.basecamp-theme input:focus-visible,
+.basecamp-theme select:focus-visible,
+.basecamp-theme textarea:focus-visible {
+  outline: 2px solid var(--bc-focus) !important;
+  outline-offset: 2px !important;
+}
+
+/* Tap / press feedback (non-color, Passo 11 & 14) */
+.bc-tap-feedback {
+  transition: transform var(--bc-motion-duration) var(--bc-motion-ease), opacity var(--bc-motion-duration) var(--bc-motion-ease);
+}
+.bc-tap-feedback:active {
+  transform: scale(0.97);
+}
+
+/* Atlas Home layout */
+.bc-atlas-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.5rem;
+}
+
+@media (min-width: 1024px) {
+  .bc-atlas-grid-desktop {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.bc-atlas-plate {
+  border: 1px solid var(--bc-rule);
+  border-radius: 1.5rem;
+  background: var(--bc-surface, var(--bc-paper-surface));
+  min-height: 260px;
+  position: relative;
+  overflow: hidden;
+}
+
+.bc-atlas-index-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.95rem 0.25rem;
+  border-bottom: 1px solid var(--bc-rule);
+  transition: background-color var(--bc-motion-duration) var(--bc-motion-ease), transform var(--bc-motion-duration) var(--bc-motion-ease);
+  min-width: 0;
+}
+
+.bc-atlas-index-row:hover {
+  background-color: var(--bc-surface-2, var(--bc-paper-elevated));
+}
+
+.bc-atlas-index-row:active {
+  transform: translateX(3px);
+}
+
+/* Pattern motif support */
+[data-atlas-motif="contours"] .bc-atlas-plate::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: repeating-radial-gradient(circle at 80% 20%, rgba(243, 237, 226, 0.05) 0, rgba(243, 237, 226, 0.05) 1px, transparent 1px, transparent 18px);
+  pointer-events: none;
+}
+
+[data-atlas-motif="grid"] .bc-atlas-plate::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(to right, var(--bc-rule) 1px, transparent 1px), linear-gradient(to bottom, var(--bc-rule) 1px, transparent 1px);
+  background-size: 28px 28px;
+  pointer-events: none;
+}
+
+/* Passo 14: finite section entrances (transform & opacity only, no infinite loops) */
+@keyframes bcSectionFadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes bcContourDraw {
+  from { opacity: 0.15; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes bcRouteDraw {
+  from { stroke-dashoffset: 420; opacity: 0.35; }
+  to { stroke-dashoffset: 0; opacity: 1; }
+}
+
+@keyframes bcFoldOpen {
+  from { opacity: 0; transform: translateY(5px) scale(0.992); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.bc-section-enter {
+  animation: bcSectionFadeIn var(--bc-motion-duration) var(--bc-motion-ease) 1 both;
+}
+
+.bc-section-idee {
+  animation: bcFoldOpen var(--bc-motion-duration) var(--bc-motion-ease) 1 both;
+}
+
+.bc-topo-contour {
+  animation: bcContourDraw 420ms var(--bc-motion-ease) 1 both;
+}
+
+.bc-topo-route {
+  stroke-dasharray: 7 6;
+  animation: bcRouteDraw 520ms var(--bc-motion-ease) 1 both;
+}
+
+.bc-topo-pin {
+  animation: bcSectionFadeIn 320ms var(--bc-motion-ease) 260ms 1 both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --bc-motion-duration: 0ms; }
+  .bc-section-enter,
+  .bc-section-idee,
+  .bc-topo-contour,
+  .bc-topo-route,
+  .bc-topo-pin {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+[data-animations="off"] .bc-section-enter,
+[data-animations="off"] .bc-section-idee,
+[data-animations="off"] .bc-topo-contour,
+[data-animations="off"] .bc-topo-route,
+[data-animations="off"] .bc-topo-pin {
+  animation: none !important;
+  stroke-dashoffset: 0 !important;
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+/* Ferie calendar non-color distinction */
+.bc-anno-festivita { background-image: repeating-linear-gradient(45deg, transparent, transparent 3px, rgba(255,255,255,0.22) 3px, rgba(255,255,255,0.22) 4px); }
+.bc-anno-fatto { box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }
+.bc-anno-pianificato { border-style: dashed !important; }

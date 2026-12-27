@@ -3,10 +3,10 @@ import { userQuery, userConfigDoc } from "../utils/userScope";
 import { db } from "../firebase/config";
 import { onSnapshot } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { ArrowRight, Home as HomeIcon } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
+import AtlasTopographicPlate from "./AtlasTopographicPlate";
 import {
   formatCurrency,
   computeMonthlyBudgetStatus,
@@ -20,7 +20,7 @@ import {
   buildFerieConfigFromAppParams,
   buildBancaOreDocFromAppParams,
 } from "../utils/appParamsUtils";
-import { FERIE_CATEGORIES_META, createInitialFerieConfig } from "../utils/ferieUtils";
+import { createInitialFerieConfig } from "../utils/ferieUtils";
 import { computeBancaOreState, formatOre, mergeBancaOreDocWithDefaults } from "../utils/bancaOreUtils";
 import { toMillis } from "../utils/ideeUtils";
 import {
@@ -80,12 +80,22 @@ export default function Home({
   const [unifiedTrips, setUnifiedTrips] = useState([]);
   const [tripStatuses, setTripStatuses] = useState(DEFAULT_TRIP_STATUSES);
   const [workouts, setWorkouts] = useState([]);
+  const [loadingHome, setLoadingHome] = useState(true);
 
   useEffect(() => {
-    if (!user) return;
-    const unsubSubs = onSnapshot(userQuery(db, "subscriptions", user.uid), (snap) =>
-      setSubscriptions(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
-    );
+    if (!user) {
+      setLoadingHome(false);
+      return;
+    }
+    let settled = 0;
+    const markSettled = () => {
+      settled++;
+      if (settled >= 2) setLoadingHome(false);
+    };
+    const unsubSubs = onSnapshot(userQuery(db, "subscriptions", user.uid), (snap) => {
+      setSubscriptions(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      markSettled();
+    });
     const unsubFerieCfg = onSnapshot(userConfigDoc(db, "ferie_config", user.uid), (snap) =>
       setRawFerieConfig(snap.exists() ? snap.data() : createInitialFerieConfig())
     );
@@ -95,9 +105,10 @@ export default function Home({
     const unsubBancaOre = onSnapshot(userConfigDoc(db, "ferie_banca_ore", user.uid), (snap) =>
       setRawBancaOreDoc(mergeBancaOreDocWithDefaults(snap.exists() ? snap.data() : null))
     );
-    const unsubIdeas = onSnapshot(userQuery(db, "idee", user.uid), (snap) =>
-      setIdeas(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
-    );
+    const unsubIdeas = onSnapshot(userQuery(db, "idee", user.uid), (snap) => {
+      setIdeas(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      markSettled();
+    });
     const unsubIdeaStatuses = onSnapshot(
       userConfigDoc(db, "settings", user.uid, "idee_statuses"),
       (snap) => {
@@ -193,7 +204,6 @@ export default function Home({
     };
   }, [ferieConfig, bancaOreDoc, ferieRecords, currentYear]);
 
-  // Passo 16: filtra e ordina esclusivamente tra le idee NON archiviate (in base alla proprietà isArchive dello stato)
   const ideeSummary = useMemo(() => {
     const activeIdeas = filterActiveIdeas(ideas, ideaStatuses);
     const latestActive = [...activeIdeas]
@@ -235,135 +245,194 @@ export default function Home({
     };
   }, [workouts, currentYear, currentMonthIdx]);
 
+  const indexEntries = [
+    {
+      num: "01",
+      key: "soldi",
+      tabId: APP_SECTIONS.soldi.defaultTab,
+      title: getSectionName(brand, "soldi"),
+      metric: formatCurrency(soldiSummary.saldoMese, { showPlus: true }),
+      context: soldiSummary.nextRenewal ? `Rinnovo: ${soldiSummary.nextRenewal.name}` : "Tutti addebitati",
+    },
+    {
+      num: "02",
+      key: "ferie",
+      tabId: APP_SECTIONS.ferie.defaultTab,
+      title: getSectionName(brand, "ferie"),
+      metric: `${ferieSummary.ferieGiorniResidue ?? "—"} gg · ${formatOre(ferieSummary.bancaOreSaldo)}`,
+      context: "Residui & banca ore",
+    },
+    {
+      num: "03",
+      key: "idee",
+      tabId: APP_SECTIONS.idee.defaultTab,
+      title: getSectionName(brand, "idee"),
+      metric: `${ideeSummary.activeCount} attive`,
+      context: ideeSummary.latestActive[0]?.titolo || "Nessuna idea attiva",
+    },
+    {
+      num: "04",
+      key: "viaggi",
+      tabId: APP_SECTIONS.viaggi.defaultTab,
+      title: getSectionName(brand, "viaggi"),
+      metric: viaggiSummary.nextTrip ? viaggiSummary.nextTrip.nome : "Nessun viaggio attivo",
+      context: `${viaggiSummary.count} attivi`,
+    },
+    {
+      num: "05",
+      key: "palestra",
+      tabId: APP_SECTIONS.palestra.defaultTab,
+      title: getSectionName(brand, "palestra"),
+      metric: `${palestraSummary.monthCount} nel mese`,
+      context: palestraSummary.latest ? formatIsoDateIt(palestraSummary.latest.data) : "Nessuna sessione",
+    },
+    {
+      num: "06",
+      key: "impostazioni",
+      tabId: APP_SECTIONS.impostazioni.defaultTab,
+      title: getSectionName(brand, "impostazioni"),
+      metric: brand?.appName || "Basecamp",
+      context: "Brand & parametri",
+    },
+  ];
+
   return (
-    <div id="hub-home-page" className="space-y-5">
-      <header className="space-y-1">
-        <h1 className="text-2xl sm:text-3xl font-black text-slate-900 flex items-center gap-2.5">
-          <HomeIcon className="text-blue-600" size={26} /> Home
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-500 font-medium">
-          Panoramica rapida dell'hub ({currentMonthLabel}).
-        </p>
+    <div id="hub-home-page" className="space-y-6 bc-section-enter">
+      <header className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-[var(--bc-rule)]">
+        <div className="space-y-0.5 min-w-0">
+          <p className="text-xs font-bold uppercase tracking-widest text-[var(--bc-terracotta)]">
+            Atlante personale
+          </p>
+          <h1 className="bc-font-serif text-2xl sm:text-3xl font-semibold text-[var(--bc-cream-text)]">
+            {brand?.appName || "Basecamp"}
+          </h1>
+        </div>
+        <span className="bc-tabular text-xs sm:text-sm text-[var(--bc-sepia-muted)] capitalize">
+          {oggi.toLocaleDateString("it-IT", { day: "2-digit", month: "long", year: "numeric" })} · {currentMonthLabel}
+        </span>
       </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Card className="border border-slate-100 shadow-lg rounded-[2rem] bg-white">
-          <CardHeader className="pb-2 flex flex-row items-center justify-between">
-            <CardTitle className="text-base font-black text-slate-900 flex items-center gap-2">
-              <SectionIcon section="soldi" variant={secIcons.soldi} size={18} />
-              {getSectionName(brand, "soldi")}
-            </CardTitle>
-            <Button variant="outline" onClick={() => onOpenTab(APP_SECTIONS.soldi.defaultTab)} className="rounded-xl text-xs font-black">
-              Apri <ArrowRight size={14} className="ml-1.5" />
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-2 text-xs">
-            <div className="flex justify-between p-2.5 rounded-xl bg-slate-50">
-              <span className="text-slate-500 font-bold">Saldo {currentMonthLabel}</span>
-              <span className="font-black">{formatCurrency(soldiSummary.saldoMese, { showPlus: true })}</span>
-            </div>
-            <div className="flex justify-between p-2.5 rounded-xl bg-slate-50">
-              <span className="text-slate-500 font-bold">Prossimo rinnovo</span>
-              <span className="font-bold">{soldiSummary.nextRenewal ? soldiSummary.nextRenewal.name : "Tutti addebitati"}</span>
-            </div>
-          </CardContent>
-        </Card>
+      {loadingHome ? (
+        <div className="bc-atlas-plate p-8 text-center text-sm text-[var(--bc-sepia-muted)]">
+          Caricamento atlante...
+        </div>
+      ) : (
+        <>
+          {/* Mobile: indice prima, poi tavola. Desktop (1024px+): tavola e indice affiancati */}
+          <div className="bc-atlas-grid bc-atlas-grid-desktop">
+            <AtlasTopographicPlate
+              nextTrip={viaggiSummary.nextTrip}
+              saldoLabel={currentMonthLabel}
+              saldoValue={soldiSummary.saldoMese}
+              onOpenTrips={() => onOpenTab(APP_SECTIONS.viaggi.defaultTab)}
+            />
 
-        <Card className="border border-slate-100 shadow-lg rounded-[2rem] bg-white">
-          <CardHeader className="pb-2 flex flex-row items-center justify-between">
-            <CardTitle className="text-base font-black text-slate-900 flex items-center gap-2">
-              <SectionIcon section="ferie" variant={secIcons.ferie} size={18} />
-              {getSectionName(brand, "ferie")}
-            </CardTitle>
-            <Button variant="outline" onClick={() => onOpenTab(APP_SECTIONS.ferie.defaultTab)} className="rounded-xl text-xs font-black">
-              Apri <ArrowRight size={14} className="ml-1.5" />
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-2 text-xs">
-            <div className="flex justify-between p-2.5 rounded-xl bg-slate-50">
-              <span className="text-slate-500 font-bold">Ferie residue</span>
-              <span className="font-black">{ferieSummary.ferieGiorniResidue ?? "—"} gg</span>
-            </div>
-            <div className="flex justify-between p-2.5 rounded-xl bg-slate-50">
-              <span className="text-slate-500 font-bold">Banca ore</span>
-              <span className="font-black">{formatOre(ferieSummary.bancaOreSaldo)}</span>
-            </div>
-          </CardContent>
-        </Card>
+            <nav aria-label="Indice delle sezioni" className="order-1 lg:order-2">
+              {indexEntries.map((row) => (
+                <button
+                  key={row.key}
+                  type="button"
+                  onClick={() => onOpenTab(row.tabId)}
+                  className="bc-atlas-index-row bc-focus-ring w-full text-left"
+                >
+                  <span className="flex items-baseline gap-3 min-w-0">
+                    <span className="bc-tabular text-xs text-[var(--bc-terracotta)] shrink-0">
+                      {row.num}
+                    </span>
+                    <span className="bc-font-serif text-lg font-semibold text-[var(--bc-cream-text)] truncate">
+                      {row.title}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-2 shrink-0 text-right">
+                    <span className="bc-tabular text-xs sm:text-sm font-bold text-[var(--bc-cream-text)] break-words">
+                      {row.metric}
+                    </span>
+                    <ArrowUpRight size={14} className="text-[var(--bc-sepia-muted)]" />
+                  </span>
+                </button>
+              ))}
+            </nav>
+          </div>
 
-        <Card id="home-card-idee" data-testid="home-card-idee" className="border border-slate-100 shadow-lg rounded-[2rem] bg-white">
-          <CardHeader className="pb-2 flex flex-row items-center justify-between">
-            <CardTitle className="text-base font-black text-slate-900 flex items-center gap-2">
-              <SectionIcon section="idee" variant={secIcons.idee} size={18} />
-              {getSectionName(brand, "idee")}
-            </CardTitle>
-            <Button variant="outline" onClick={() => onOpenTab(APP_SECTIONS.idee.defaultTab)} className="rounded-xl text-xs font-black">
-              Apri <ArrowRight size={14} className="ml-1.5" />
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-2 text-xs">
-            <div className="flex justify-between items-center p-2.5 rounded-xl bg-slate-50">
-              <span className="text-slate-500 font-bold">Idee attive</span>
-              <Badge data-testid="home-idee-attive" className="bg-slate-900 text-white">
-                {ideeSummary.activeCount}
-              </Badge>
-            </div>
-            {ideeSummary.activeCount > 0 && ideeSummary.latestActive.length > 0 && (
-              <div className="p-2.5 rounded-xl bg-slate-50 space-y-1">
-                <p className="text-xs font-black uppercase text-slate-400">
-                  Ultime aggiunte
+          {/* Card di riepilogo sotto */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <Card id="home-card-idee" data-testid="home-card-idee" onClick={() => onOpenTab(APP_SECTIONS.soldi.defaultTab)} className="cursor-pointer border border-[var(--bc-rule)] rounded-2xl">
+              <CardContent className="p-5 space-y-1">
+                <div className="flex items-center justify-between text-xs text-[var(--bc-sepia-muted)]">
+                  <span className="flex items-center gap-1.5"><SectionIcon section="soldi" variant={secIcons.soldi} size={15} /> {getSectionName(brand, "soldi")}</span>
+                  <span>Apri</span>
+                </div>
+                <p className="bc-tabular text-2xl sm:text-3xl font-black text-[var(--bc-cream-text)]">
+                  {formatCurrency(soldiSummary.saldoMese, { showPlus: true })}
                 </p>
-                <ul data-testid="home-idee-ultime" className="space-y-1">
-                  {ideeSummary.latestActive.map((idea) => (
-                    <li key={idea.id} className="font-bold text-slate-800 truncate">
-                      • {idea.titolo}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+                <p className="text-xs text-[var(--bc-sepia-muted)]">
+                  {soldiSummary.nextRenewal ? `Prossimo rinnovo: ${soldiSummary.nextRenewal.name}` : "Tutti addebitati"}
+                </p>
+              </CardContent>
+            </Card>
 
-        <Card className="border border-slate-100 shadow-lg rounded-[2rem] bg-white">
-          <CardHeader className="pb-2 flex flex-row items-center justify-between">
-            <CardTitle className="text-base font-black text-slate-900 flex items-center gap-2">
-              <SectionIcon section="viaggi" variant={secIcons.viaggi} size={18} />
-              {getSectionName(brand, "viaggi")}
-            </CardTitle>
-            <Button variant="outline" onClick={() => onOpenTab(APP_SECTIONS.viaggi.defaultTab)} className="rounded-xl text-xs font-black">
-              Apri <ArrowRight size={14} className="ml-1.5" />
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-2 text-xs">
-            <div className="p-2.5 rounded-xl bg-slate-50">
-              <p className="font-black text-slate-900">
-                {viaggiSummary.nextTrip ? viaggiSummary.nextTrip.nome : "Nessun viaggio attivo"}
-              </p>
-              <p className="text-slate-500">{viaggiSummary.count} viaggi attivi</p>
-            </div>
-          </CardContent>
-        </Card>
+            <Card onClick={() => onOpenTab(APP_SECTIONS.ferie.defaultTab)} className="cursor-pointer border border-[var(--bc-rule)] rounded-2xl">
+              <CardContent className="p-5 space-y-1">
+                <div className="flex items-center justify-between text-xs text-[var(--bc-sepia-muted)]">
+                  <span className="flex items-center gap-1.5"><SectionIcon section="ferie" variant={secIcons.ferie} size={15} /> {getSectionName(brand, "ferie")}</span>
+                  <span>Apri</span>
+                </div>
+                <p className="bc-tabular text-2xl sm:text-3xl font-black text-[var(--bc-cream-text)]">
+                  {ferieSummary.ferieGiorniResidue ?? "—"} gg
+                </p>
+                <p className="bc-tabular text-xs text-[var(--bc-sepia-muted)]">
+                  Banca ore {formatOre(ferieSummary.bancaOreSaldo)}
+                </p>
+              </CardContent>
+            </Card>
 
-        <Card className="border border-slate-100 shadow-lg rounded-[2rem] bg-white md:col-span-2">
-          <CardHeader className="pb-2 flex flex-row items-center justify-between">
-            <CardTitle className="text-base font-black text-slate-900 flex items-center gap-2">
-              <SectionIcon section="palestra" variant={secIcons.palestra} size={18} />
-              {getSectionName(brand, "palestra")}
-            </CardTitle>
-            <Button variant="outline" onClick={() => onOpenTab(APP_SECTIONS.palestra.defaultTab)} className="rounded-xl text-xs font-black">
-              Apri <ArrowRight size={14} className="ml-1.5" />
-            </Button>
-          </CardHeader>
-          <CardContent className="text-xs">
-            <p className="font-bold text-slate-700">
-              {palestraSummary.latest
-                ? `${palestraSummary.latest.tipoNome} (${formatIsoDateIt(palestraSummary.latest.data)}) • ${palestraSummary.monthCount} nel mese`
-                : "Nessun allenamento registrato"}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
+            <Card onClick={() => onOpenTab(APP_SECTIONS.idee.defaultTab)} className="cursor-pointer border border-[var(--bc-rule)] rounded-2xl">
+              <CardContent className="p-5 space-y-1">
+                <div className="flex items-center justify-between text-xs text-[var(--bc-sepia-muted)]">
+                  <span className="flex items-center gap-1.5"><SectionIcon section="idee" variant={secIcons.idee} size={15} /> {getSectionName(brand, "idee")}</span>
+                  <Badge data-testid="home-idee-attive">{ideeSummary.activeCount}</Badge>
+                </div>
+                <p className="bc-tabular text-2xl sm:text-3xl font-black text-[var(--bc-cream-text)]">
+                  {ideeSummary.activeCount} attive
+                </p>
+                <p className="text-xs text-[var(--bc-sepia-muted)] truncate">
+                  {ideeSummary.latestActive[0]?.titolo || "Nessuna idea attiva"}
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card onClick={() => onOpenTab(APP_SECTIONS.viaggi.defaultTab)} className="cursor-pointer border border-[var(--bc-rule)] rounded-2xl">
+              <CardContent className="p-5 space-y-1">
+                <div className="flex items-center justify-between text-xs text-[var(--bc-sepia-muted)]">
+                  <span className="flex items-center gap-1.5"><SectionIcon section="viaggi" variant={secIcons.viaggi} size={15} /> {getSectionName(brand, "viaggi")}</span>
+                  <span>Apri</span>
+                </div>
+                <p className="bc-font-serif text-xl sm:text-2xl font-semibold text-[var(--bc-cream-text)]">
+                  {viaggiSummary.nextTrip ? viaggiSummary.nextTrip.nome : "Nessun viaggio attivo"}
+                </p>
+                <p className="text-xs text-[var(--bc-sepia-muted)]">{viaggiSummary.count} viaggi attivi</p>
+              </CardContent>
+            </Card>
+
+            <Card onClick={() => onOpenTab(APP_SECTIONS.palestra.defaultTab)} className="cursor-pointer border border-[var(--bc-rule)] rounded-2xl sm:col-span-2">
+              <CardContent className="p-5 space-y-1">
+                <div className="flex items-center justify-between text-xs text-[var(--bc-sepia-muted)]">
+                  <span className="flex items-center gap-1.5"><SectionIcon section="palestra" variant={secIcons.palestra} size={15} /> {getSectionName(brand, "palestra")}</span>
+                  <span>Apri</span>
+                </div>
+                <p className="bc-tabular text-2xl sm:text-3xl font-black text-[var(--bc-cream-text)]">
+                  {palestraSummary.monthCount} nel mese
+                </p>
+                <p className="text-xs text-[var(--bc-sepia-muted)]">
+                  {palestraSummary.latest
+                    ? `${palestraSummary.latest.tipoNome} (${formatIsoDateIt(palestraSummary.latest.data)})`
+                    : "Nessun allenamento registrato"}
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+        </>
+      )}
     </div>
   );
 }
