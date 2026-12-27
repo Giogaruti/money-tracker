@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { userConfigDoc, userQuery } from "../utils/userScope";
 import { db } from "../firebase/config";
 import { setDoc, onSnapshot, Timestamp } from "firebase/firestore";
@@ -30,6 +30,7 @@ import LastUpdatedBar from "./LastUpdatedBar";
 import {
   createInitialPiano,
   computePianoProjection,
+  computeAutoExecutedMap,
   getPacTransferTotals,
   formatEuro,
 } from "../utils/pianoUtils";
@@ -55,6 +56,7 @@ export default function Piano({
   const [unifiedTrips, setUnifiedTrips] = useState([]);
   const [tripStatuses, setTripStatuses] = useState(DEFAULT_TRIP_STATUSES);
   const [saving, setSaving] = useState(false);
+  const autoSeededRef = useRef(false);
 
   const auth = getAuth();
   const user = auth.currentUser;
@@ -73,9 +75,10 @@ export default function Piano({
             ...(data.proiezioneOverrides || {}),
           },
           vociEseguite: {
-            ...(defaults.vociEseguite || {}),
+            ...defaults.vociEseguite,
             ...(data.vociEseguite || {}),
           },
+          vociEseguiteAutoSeeded: Boolean(data.vociEseguiteAutoSeeded),
         });
       } else {
         setPiano(defaults);
@@ -116,6 +119,32 @@ export default function Piano({
     () => getLatestSnapshot(revolutDepositAccount),
     [revolutDepositAccount]
   );
+
+  // Pre-spunta automatica al primo caricamento in base alla data dell'istantanea del saldo reale
+  useEffect(() => {
+    if (!user || !appParams || !latestDepositSnapshot || autoSeededRef.current) return;
+    if (piano.vociEseguiteAutoSeeded) {
+      autoSeededRef.current = true;
+      return;
+    }
+    const autoMap = computeAutoExecutedMap(appParams, latestDepositSnapshot, getCurrentMonthKey());
+    if (Object.keys(autoMap).length === 0) return;
+
+    autoSeededRef.current = true;
+    const merged = { ...autoMap, ...(piano.vociEseguite || {}) };
+    setPiano((prev) => ({ ...prev, vociEseguite: merged, vociEseguiteAutoSeeded: true }));
+    setDoc(
+      userConfigDoc(db, "settings", user.uid, "piano"),
+      {
+        vociEseguite: merged,
+        vociEseguiteAutoSeeded: true,
+        creato_da: user.uid,
+        autore_nome: getAuthorName(user),
+        updatedAt: Timestamp.now(),
+      },
+      { merge: true }
+    ).catch((err) => console.error("Errore auto-seed vociEseguite:", err));
+  }, [user, appParams, latestDepositSnapshot, piano.vociEseguiteAutoSeeded]);
 
   const pacTransferTotals = useMemo(
     () => getPacTransferTotals(transactions, accounts),
@@ -162,6 +191,7 @@ export default function Piano({
     setPiano((prev) => ({
       ...prev,
       vociEseguite: nextMap,
+      vociEseguiteAutoSeeded: true,
     }));
 
     try {
@@ -169,6 +199,7 @@ export default function Piano({
         userConfigDoc(db, "settings", user.uid, "piano"),
         {
           vociEseguite: nextMap,
+          vociEseguiteAutoSeeded: true,
           creato_da: user.uid,
           autore_nome: getAuthorName(user),
           updatedAt: Timestamp.now(),
@@ -195,6 +226,7 @@ export default function Piano({
         {
           proiezioneOverrides: piano.proiezioneOverrides || {},
           vociEseguite: piano.vociEseguite || {},
+          vociEseguiteAutoSeeded: true,
           creato_da: user.uid,
           autore_nome: getAuthorName(user),
           updatedAt: Timestamp.now(),
@@ -245,6 +277,30 @@ export default function Piano({
           </Button>
         </div>
       </header>
+
+      {projection.consistencyCheck && (
+        <div
+          id="piano-consistency-alert"
+          data-testid="piano-consistency-alert"
+          role="alert"
+          className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-xs space-y-1.5"
+        >
+          <p className="font-black text-amber-950 flex items-center gap-2">
+            <AlertTriangle size={17} className="text-amber-600 shrink-0" />
+            Controllo di coerenza ({projection.consistencyCheck.monthLabel}): deposito proiettato{" "}
+            {formatEuro(projection.consistencyCheck.projectedDeposit)} supera saldo reale{" "}
+            {formatEuro(projection.consistencyCheck.realBalance)} + entrate future{" "}
+            {formatEuro(projection.consistencyCheck.futureInflows)}.
+          </p>
+          {projection.consistencyCheck.suspicious.length > 0 && (
+            <ul className="list-disc pl-6 font-bold text-amber-900">
+              {projection.consistencyCheck.suspicious.map((item, idx) => (
+                <li key={idx}>{item}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       <Card className="border-none shadow-2xl rounded-[2.5rem] bg-slate-900 text-white">
         <CardContent className="p-6 md:p-8 grid grid-cols-1 md:grid-cols-3 gap-4">

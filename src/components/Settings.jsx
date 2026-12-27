@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { userConfigDoc } from "../utils/userScope";
 import { db } from '../firebase/config';
-import { doc, getDoc, setDoc, Timestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, deleteField, Timestamp } from 'firebase/firestore';
 import { getAuth, updateProfile } from 'firebase/auth';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -48,7 +48,6 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
   const [migrationReport, setMigrationReport] = useState(null);
   const [migrating, setMigrating] = useState(false);
 
-  // Stato Esporta / Importa JSON (Step 16)
   const [exporting, setExporting] = useState(false);
   const [importPreview, setImportPreview] = useState(null);
   const [importingJson, setImportingJson] = useState(false);
@@ -137,6 +136,7 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
       const { monthlyBudget: _deprecatedBudget, ...restSettings } = settings || {};
       const payload = {
         ...restSettings,
+        monthlyBudget: deleteField(),
         accounts:
           Array.isArray(settings.accounts) && settings.accounts.length > 0
             ? settings.accounts
@@ -146,7 +146,8 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
         updatedAt: Timestamp.now(),
       };
       await setDoc(userConfigDoc(db, "settings", activeUser?.uid || userId, "shared"), payload, { merge: true });
-      setSettings(payload);
+      const { monthlyBudget: _removed, ...cleanState } = payload;
+      setSettings(cleanState);
       toast.success("Impostazioni salvate!", {
         description: "Conti e preferenze aggiornati in tutta l'app.",
       });
@@ -179,7 +180,7 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
   const handleRunMigrationCheck = async () => {
     setMigrating(true);
     try {
-      const report = await runStep4MigrationAndVerify();
+      const report = await runStep4MigrationAndVerify(activeUser);
       setMigrationReport(report);
       if (report.integrityOk) {
         toast.success("Verifica integrità superata!", {

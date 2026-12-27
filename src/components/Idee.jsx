@@ -62,7 +62,10 @@ import LastUpdatedBar from "./LastUpdatedBar";
 import { SectionIcon } from "./BrandIcons";
 import IdeeImporta from "./IdeeImporta";
 import IdeeStato from "./IdeeStato";
+import { Plane } from "lucide-react";
 import { areDescriptionsSimilar } from "../utils/duplicateUtils";
+import { convertIdeaToUnifiedTrip } from "../utils/tripsUnifiedUtils";
+import { DEFAULT_TRIP_STATUSES, normalizeTripStatuses } from "../utils/tripStatusesUtils";
 import {
   DEFAULT_IDEE_AREE,
   IDEE_STATI,
@@ -198,7 +201,7 @@ function SimpleRichText({ text }) {
   return <div className="space-y-1.5">{blocks}</div>;
 }
 
-export default function Idee({ initialSubTab = "lista", brand = null }) {
+export default function Idee({ initialSubTab = "lista", brand = null, onOpenTab = null }) {
   const auth = getAuth();
   const user = auth.currentUser;
   const currentAuthor = getAuthorName(user);
@@ -274,6 +277,9 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
 
   // Banner conferma visibile
   const [statusBanner, setStatusBanner] = useState("");
+  const [tripStatuses, setTripStatuses] = useState(DEFAULT_TRIP_STATUSES);
+  const [unifiedTripsById, setUnifiedTripsById] = useState({});
+  const [convertingIdeaId, setConvertingIdeaId] = useState(null);
 
   useEffect(() => {
     if (!user) return;
@@ -291,9 +297,31 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
       }
     });
 
+    const unsubTripStatuses = onSnapshot(
+      userConfigDoc(db, "settings", user.uid, "trip_statuses"),
+      (snap) => {
+        if (snap.exists() && Array.isArray(snap.data()?.items)) {
+          setTripStatuses(normalizeTripStatuses(snap.data().items));
+        }
+      }
+    );
+
+    const unsubTrips = onSnapshot(
+      userQuery(db, "trips_unified", user.uid),
+      (snap) => {
+        const map = {};
+        snap.docs.forEach((d) => {
+          map[d.id] = { id: d.id, ...d.data() };
+        });
+        setUnifiedTripsById(map);
+      }
+    );
+
     return () => {
       unsubIdeas();
       unsubConfig();
+      unsubTripStatuses();
+      unsubTrips();
     };
   }, [user]);
 
@@ -741,6 +769,37 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
       toast.success(nextPin ? "Idea fissata in alto" : "Idea rimossa da in alto");
     } catch (err) {
       console.error("Errore toggle pin:", err);
+    }
+  };
+
+  const handleConvertOrOpenTrip = async (idea) => {
+    if (!user || !idea) return;
+    const existingTripId =
+      idea.viaggioCollegatoId && unifiedTripsById[idea.viaggioCollegatoId]
+        ? idea.viaggioCollegatoId
+        : Object.values(unifiedTripsById).find((t) => t.convertedFromIdeaId === idea.id)?.id ||
+          null;
+
+    if (existingTripId) {
+      if (onOpenTab) onOpenTab("viaggi");
+      else window.location.hash = "#/viaggi";
+      return;
+    }
+
+    setConvertingIdeaId(idea.id);
+    try {
+      const res = await convertIdeaToUnifiedTrip(db, user, idea, tripStatuses);
+      setStatusBanner(
+        res.created
+          ? `Idea "${idea.titolo}" convertita in viaggio (collegata senza duplicati).`
+          : `Collegato al viaggio esistente per "${idea.titolo}".`
+      );
+      toast.success(res.created ? "Vacanza creata in Viaggi!" : "Viaggio già collegato!");
+    } catch (err) {
+      console.error("Errore conversione idea in viaggio:", err);
+      toast.error("Errore durante la conversione in viaggio.");
+    } finally {
+      setConvertingIdeaId(null);
     }
   };
 
@@ -1304,6 +1363,11 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
                             <Calendar size={9} /> {idea.periodo}
                           </Badge>
                         )}
+                        {idea.area === "Viaggi" && (idea.convertita || idea.viaggioCollegatoId) && (
+                          <Badge className="bg-emerald-600 text-white hover:bg-emerald-600 border-none text-[9px] font-black uppercase">
+                            Convertita in viaggio
+                          </Badge>
+                        )}
                       </div>
 
                       <h3 className="text-base font-black text-slate-900 tracking-tight leading-snug">
@@ -1333,9 +1397,41 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
 
                   {/* AZIONI RAPIDE */}
                   <div
-                    className="flex items-center gap-1 shrink-0"
+                    className="flex flex-wrap items-center justify-end gap-1 shrink-0"
                     onClick={(ev) => ev.stopPropagation()}
                   >
+                    {idea.area === "Viaggi" && (() => {
+                      const isConverted = Boolean(
+                        (idea.viaggioCollegatoId && unifiedTripsById[idea.viaggioCollegatoId]) ||
+                          idea.convertita ||
+                          Object.values(unifiedTripsById).some(
+                            (t) => t.convertedFromIdeaId === idea.id
+                          )
+                      );
+                      return (
+                        <Button
+                          id={`btn-convert-idea-${idea.id}`}
+                          data-testid={`btn-convert-idea-${idea.id}`}
+                          type="button"
+                          size="sm"
+                          variant={isConverted ? "outline" : "default"}
+                          disabled={convertingIdeaId === idea.id}
+                          onClick={() => handleConvertOrOpenTrip(idea)}
+                          className={`h-8 px-2.5 rounded-xl text-[10px] font-black uppercase ${
+                            isConverted
+                              ? "border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                              : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                          }`}
+                        >
+                          <Plane size={12} className="mr-1" />
+                          {convertingIdeaId === idea.id
+                            ? "..."
+                            : isConverted
+                            ? "Apri viaggio"
+                            : "Diventa vacanza"}
+                        </Button>
+                      );
+                    })()}
                     <button
                       type="button"
                       onClick={() => handleTogglePin(idea)}
@@ -1903,3 +1999,4 @@ export default function Idee({ initialSubTab = "lista", brand = null }) {
     </div>
   );
 }
+

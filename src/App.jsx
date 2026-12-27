@@ -26,7 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
 
-// Tuoi componenti
+// Componenti app
 import Home from './components/Home';
 import AddTransaction from './components/AddTransaction';
 import Dashboard from './components/Dashboard';
@@ -79,6 +79,7 @@ export default function App() {
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [isMobileMoreOpen, setIsMobileMoreOpen] = useState(false);
   const migrationAttemptedRef = useRef(false);
+  const hubMigrationAttemptedRef = useRef(false);
 
   const setActiveTab = (tab) => {
     setActiveTabState(tab);
@@ -116,6 +117,8 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setLoading(false);
+      migrationAttemptedRef.current = false;
+      hubMigrationAttemptedRef.current = false;
     });
     return unsubscribe;
   }, []);
@@ -184,6 +187,7 @@ export default function App() {
     };
   }, [user]);
 
+  // Migrazione Step 4 (corretta con passaggio esplicito di `user`)
   useEffect(() => {
     if (!user || transactions.length === 0 || migrationAttemptedRef.current) return;
     const hasLegacy = transactions.some((t) => needsStep4Migration(t));
@@ -193,7 +197,7 @@ export default function App() {
     }
 
     migrationAttemptedRef.current = true;
-    runStep4MigrationAndVerify()
+    runStep4MigrationAndVerify(user)
       .then((report) => {
         if (report.integrityOk) {
           toast.success(`Migrazione Step 4 completata (${report.migratedCount} movimenti)`);
@@ -235,7 +239,6 @@ export default function App() {
         isHome ? 'md:pb-10' : 'md:pb-10 md:pl-64'
       }`}
     >
-      {/* --- TOP BAR SU HOME (Desktop e Mobile) --- */}
       {isHome && (
         <header
           id="app-brand-header"
@@ -270,7 +273,6 @@ export default function App() {
         </header>
       )}
 
-      {/* --- SIDEBAR CONTESTUALE SOLO DESKTOP (md:flex) --- */}
       {!isHome && (
         <aside className="hidden md:flex fixed top-0 left-0 w-64 h-screen bg-white border-r flex-col justify-between z-50">
           <div
@@ -333,7 +335,6 @@ export default function App() {
         </aside>
       )}
 
-      {/* --- HEADER MOBILE CON LOGO E NOME APP --- */}
       {!isHome && (
         <div className="md:hidden sticky top-0 z-40 px-4 py-3 bg-white border-b flex items-center justify-between">
           <button
@@ -357,7 +358,6 @@ export default function App() {
         </div>
       )}
 
-      {/* --- BARRA IN BASSO SU MOBILE --- */}
       <nav
         id="mobile-bottom-nav"
         data-testid="mobile-bottom-nav"
@@ -406,7 +406,6 @@ export default function App() {
         </button>
       </nav>
 
-      {/* --- PANNELLO "ALTRO" SU MOBILE --- */}
       <Dialog open={isMobileMoreOpen} onOpenChange={setIsMobileMoreOpen}>
         <DialogContent
           id="mobile-altro-drawer"
@@ -504,7 +503,6 @@ export default function App() {
         </DialogContent>
       </Dialog>
 
-      {/* --- FLOATING ACTION BUTTON (FAB) --- */}
       {showAddFab && (
         <div
           className={`fixed bc-mobile-fab right-4 md:bottom-10 md:right-10 animate-in fade-in zoom-in duration-300 transition-all ${
@@ -525,7 +523,6 @@ export default function App() {
         </div>
       )}
 
-      {/* --- POPUP AGGIUNGI (Dialog) --- */}
       <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
         <DialogContent className="sm:max-w-[500px] max-h-[90vh] overflow-y-auto bc-dark-scroll rounded-[2rem] border-none shadow-2xl bg-white">
           <DialogHeader>
@@ -542,7 +539,6 @@ export default function App() {
         </DialogContent>
       </Dialog>
 
-      {/* --- CONTENUTO PRINCIPALE --- */}
       <main className="max-w-5xl mx-auto p-4 md:p-10 bc-mobile-main-clearance md:pb-10 space-y-6 md:space-y-8">
         {activeTab === 'home' && (
           <Home
@@ -586,18 +582,18 @@ export default function App() {
         )}
 
         {activeTab === 'piano' && (
-  <Piano
-    transactions={transactions}
-    settings={settings}
-    appParams={appParams}
-    onOpenConti={() => setActiveTab('patrimonio')}
-    onOpenSettings={() => setActiveTab('settings')}
-  />
-)}
+          <Piano
+            transactions={transactions}
+            settings={settings}
+            appParams={appParams}
+            onOpenConti={() => setActiveTab('patrimonio')}
+            onOpenSettings={() => setActiveTab('settings')}
+          />
+        )}
 
         {activeTab === APP_SECTIONS.viaggi.defaultTab && (
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <Vacanze transactions={transactions} settings={settings} brand={brand} />
+            <Vacanze transactions={transactions} settings={settings} appParams={appParams} brand={brand} />
           </div>
         )}
 
@@ -624,6 +620,7 @@ export default function App() {
         {(activeTab === 'idee' || activeTab === 'idee_importa' || activeTab === 'idee_stato') && (
           <Idee
             brand={brand}
+            onOpenTab={setActiveTab}
             initialSubTab={
               activeTab === 'idee_importa'
                 ? 'importa'
@@ -800,3 +797,4 @@ function LoginScreen({ brand }) {
     </div>
   );
 }
+

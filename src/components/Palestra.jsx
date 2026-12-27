@@ -102,7 +102,7 @@ function buildLogExercisesFromType(tipoObj, existingWorkout = null, latestWorkou
         ? "Senza serie"
         : `${ex.serie}×${ex.ripetizioni}${ex.recupero ? ` • rec ${ex.recupero}` : ""}`,
       notaScheda: ex.nota || "",
-      fatto: Boolean(lastEx),
+      fatto: false,
       serie: prefilledSerie,
       nota: lastEx?.nota || "",
     };

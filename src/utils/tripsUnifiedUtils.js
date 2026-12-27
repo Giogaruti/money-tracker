@@ -6,6 +6,8 @@ import {
   setDoc,
   addDoc,
   updateDoc,
+  deleteDoc,
+  writeBatch,
   Timestamp,
 } from "firebase/firestore";
 import { userQuery, userConfigDoc } from "./userScope";
@@ -214,11 +216,25 @@ export async function backupAndMigrateTripsUnified(db, user) {
   const author = getAuthorName(user);
   let migratedCount = 0;
 
+  const proposedMerges = [];
+  const existingUnifiedList = Array.from(unifiedById.entries()).map(([id, data]) => ({ id, ...data }));
+
   for (const p of plannedDocs) {
     if (unifiedById.has(p.id)) continue;
     const linkedVac = p.linkedVacationId
       ? vacDocs.find((v) => v.id === p.linkedVacationId)
       : null;
+    const candidate = {
+      id: p.id,
+      nome: p.nome || "Viaggio",
+      dataInizio: linkedVac?.startDate || "",
+      dataFine: linkedVac?.endDate || "",
+    };
+    const duplicate = existingUnifiedList.find((u) => areTripsLikelyDuplicates(u, candidate));
+    if (duplicate) {
+      proposedMerges.push({ existingTrip: duplicate, incomingPlannedTrip: p, linkedVac });
+      continue;
+    }
 
     const docPayload = {
       nome: p.nome || "Viaggio",
@@ -255,7 +271,7 @@ export async function backupAndMigrateTripsUnified(db, user) {
     migratedCount++;
   }
 
-  return { migratedCount, totalUnified: unifiedById.size };
+  return { migratedCount, totalUnified: unifiedById.size, proposedMerges };
 }
 
 export async function convertTripIdeaToVacation(db, trip, user) {
@@ -272,4 +288,327 @@ export async function convertTripIdeaToVacation(db, trip, user) {
     autore_nome: author,
     updatedAt: now,
   });
+}
+
+
+function pickInitialTripStatusMeta(statuses = DEFAULT_TRIP_STATUSES) {
+  const list = Array.isArray(statuses) && statuses.length > 0 ? statuses : DEFAULT_TRIP_STATUSES;
+  const nonClosing = list.filter((s) => !s?.isCancelled && !s?.isClosingState);
+  return nonClosing[0] || list[0] || DEFAULT_TRIP_STATUSES[0];
+}
+
+export async function convertIdeaToUnifiedTrip(db, user, idea, tripStatuses = DEFAULT_TRIP_STATUSES) {
+  if (!user?.uid || !idea?.id) {
+    throw new Error("Utente o idea non validi per la conversione.");
+  }
+
+  const uid = user.uid;
+  const author = getAuthorName(user);
+  const now = Timestamp.now();
+
+  const existingSnap = await getDocs(userQuery(db, "trips_unified", uid));
+  const existingDocs = existingSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+  let linkedTrip = null;
+  if (idea.viaggioCollegatoId) {
+    linkedTrip = existingDocs.find((t) => t.id === idea.viaggioCollegatoId) || null;
+  }
+  if (!linkedTrip) {
+    linkedTrip = existingDocs.find((t) => t.convertedFromIdeaId === idea.id) || null;
+  }
+
+  if (linkedTrip) {
+    await updateDoc(doc(db, "idee", idea.id), {
+      convertita: true,
+      viaggioCollegatoId: linkedTrip.id,
+      modificato_da: author,
+      updatedAt: now,
+    });
+    return { tripId: linkedTrip.id, created: false, trip: linkedTrip };
+  }
+
+  const statusMeta = pickInitialTripStatusMeta(tripStatuses);
+  const periodoText = String(idea.periodo || "").trim();
+  const dateMatch = periodoText.match(/(\d{4}-\d{2}-\d{2})/);
+  const monthMatch = periodoText.match(/(\d{4}-\d{2})/);
+
+  const notesParts = [];
+  if (idea.testo && String(idea.testo).trim()) notesParts.push(String(idea.testo).trim());
+  if (Array.isArray(idea.tags) && idea.tags.length > 0) {
+    notesParts.push(`Tag: ${idea.tags.map((t) => `#${t}`).join(", ")}`);
+  }
+  if (idea.fonte && String(idea.fonte).trim()) {
+    notesParts.push(`Fonte: ${String(idea.fonte).trim()}`);
+  }
+
+  const payload = {
+    nome: String(idea.titolo || "Viaggio").trim(),
+    stato: statusMeta.label,
+    statoId: statusMeta.id,
+    pagato: false,
+    annullato: false,
+    quandoTesto: periodoText,
+    dataInizio: idea.dataInizio || (dateMatch ? dateMatch[1] : ""),
+    dataFine: idea.dataFine || "",
+    costoStimato:
+      idea.costoStimato !== undefined && idea.costoStimato !== null && idea.costoStimato !== ""
+        ? Number(idea.costoStimato) || 0
+        : 0,
+    tetto:
+      idea.costoTetto !== undefined && idea.costoTetto !== null && idea.costoTetto !== ""
+        ? Number(idea.costoTetto) || null
+        : null,
+    acconto: 0,
+    fontePagamento: normalizePaymentSource(idea.fontePagamento || "Budget mensile"),
+    meseProiezione: idea.meseProiezione || (monthMatch ? monthMatch[1] : ""),
+    tags: Array.isArray(idea.tags) ? idea.tags : [],
+    ferieCollegate: [],
+    speseCollegateIds: [],
+    allegati: Array.isArray(idea.links) ? idea.links : [],
+    note: notesParts.join("\n\n"),
+    isIdeaOrigin: true,
+    isConvertedIdea: true,
+    convertedFromIdeaId: idea.id,
+    userId: uid,
+    creato_da: uid,
+    autore_nome: author,
+    createdAt: now,
+    updatedAt: now,
+    schemaVersion: 15,
+  };
+
+  const createdRef = await addDoc(collection(db, "trips_unified"), payload);
+
+  await updateDoc(doc(db, "idee", idea.id), {
+    convertita: true,
+    viaggioCollegatoId: createdRef.id,
+    modificato_da: author,
+    updatedAt: now,
+  });
+
+  return { tripId: createdRef.id, created: true, trip: { id: createdRef.id, ...payload } };
+}
+
+
+
+export function normalizeTripName(name) {
+  return String(name || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function areTripNamesSimilar(nameA, nameB) {
+  const a = normalizeTripName(nameA);
+  const b = normalizeTripName(nameB);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const shorter = a.length <= b.length ? a : b;
+  const longer = a.length <= b.length ? b : a;
+  if (shorter.length >= 4 && longer.includes(shorter)) return true;
+  const tokensA = new Set(a.split(" ").filter((w) => w.length >= 4));
+  const tokensB = new Set(b.split(" ").filter((w) => w.length >= 4));
+  if (tokensA.size > 0 && tokensB.size > 0) {
+    let common = 0;
+    for (const w of tokensA) {
+      if (tokensB.has(w)) common++;
+    }
+    if (common >= 1) return true;
+  }
+  return false;
+}
+
+export function haveSameTripDates(tripA, tripB) {
+  const sA = String(tripA?.dataInizio || "").trim();
+  const sB = String(tripB?.dataInizio || "").trim();
+  if (!sA || !sB || sA !== sB) return false;
+  const eA = String(tripA?.dataFine || sA).trim();
+  const eB = String(tripB?.dataFine || sB).trim();
+  return eA === eB;
+}
+
+export function areTripsLikelyDuplicates(tripA, tripB) {
+  if (!tripA || !tripB || tripA.id === tripB.id) return false;
+  return haveSameTripDates(tripA, tripB) || areTripNamesSimilar(tripA.nome, tripB.nome);
+}
+
+/**
+ * Trova coppie candidate alla fusione tra i viaggi in `trips_unified` (es. stesse date o nome simile)
+ * e restituisce proposte che richiedono SEMPRE conferma manuale dell'utente.
+ */
+export function findTripMergeProposals(trips = []) {
+  const proposals = [];
+  const list = Array.isArray(trips) ? trips : [];
+  for (let i = 0; i < list.length; i++) {
+    for (let j = i + 1; j < list.length; j++) {
+      const a = list[i];
+      const b = list[j];
+      if (!areTripsLikelyDuplicates(a, b)) continue;
+      const sameDates = haveSameTripDates(a, b);
+      const similarName = areTripNamesSimilar(a.nome, b.nome);
+      // Ordina mettendo come principale quello con costoStimato > 0 o nome più lungo
+      const scoreA = (Number(a.costoStimato || 0) > 0 ? 10 : 0) + String(a.nome || "").length;
+      const scoreB = (Number(b.costoStimato || 0) > 0 ? 10 : 0) + String(b.nome || "").length;
+      const primary = scoreA >= scoreB ? a : b;
+      const secondary = scoreA >= scoreB ? b : a;
+      proposals.push({
+        id: `${primary.id}__${secondary.id}`,
+        primary,
+        secondary,
+        reason: sameDates && similarName ? "Stesse date e nome simile" : sameDates ? "Stesse date" : "Nome simile",
+      });
+    }
+  }
+  return proposals;
+}
+
+/**
+ * (a) Strumento di fusione di due viaggi con backup preventivo su Firestore (`settings/{uid}_trips_backup_26`).
+ * Mantiene costoStimato, tetto, date, fontePagamento e meseProiezione dal primo (`primary`).
+ * Unisce spese collegate (speseCollegateIds + update `transactions.vacationId`), allegati e ferieCollegate da entrambi.
+ * Concatena le note e infine elimina il documento `secondary`.
+ */
+export async function mergeTwoTripsWithBackup(db, user, primary, secondary) {
+  if (!user?.uid) throw new Error("Utente non autenticato.");
+  if (!primary?.id || !secondary?.id || primary.id === secondary.id) {
+    throw new Error("Seleziona due viaggi diversi da unire.");
+  }
+
+  const uid = user.uid;
+  const author = getAuthorName(user);
+  const now = Timestamp.now();
+
+  // Backup preventivo dei due viaggi e delle transazioni collegate al viaggio assorbito
+  const txSnap = await getDocs(userQuery(db, "transactions", uid));
+  const affectedTxs = txSnap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .filter((t) => t.vacationId === secondary.id);
+
+  await setDoc(
+    userConfigDoc(db, "settings", uid, "trips_backup_26"),
+    {
+      backedUpAt: now,
+      creato_da: uid,
+      autore_nome: author,
+      primaryId: primary.id,
+      secondaryId: secondary.id,
+      primaryDoc: primary,
+      secondaryDoc: secondary,
+      relinkedTransactions: affectedTxs.map((t) => ({
+        id: t.id,
+        previousVacationId: t.vacationId,
+      })),
+    },
+    { merge: true }
+  );
+
+  // Merge array senza duplicati
+  const mergedSpeseIds = Array.from(
+    new Set([
+      ...(Array.isArray(primary.speseCollegateIds) ? primary.speseCollegateIds : []),
+      ...(Array.isArray(secondary.speseCollegateIds) ? secondary.speseCollegateIds : []),
+      ...(secondary.legacyVacationId ? [secondary.legacyVacationId] : []),
+    ].filter(Boolean))
+  );
+
+  const mergedFerieIds = Array.from(
+    new Set([
+      ...(Array.isArray(primary.ferieCollegate) ? primary.ferieCollegate : []),
+      ...(Array.isArray(secondary.ferieCollegate) ? secondary.ferieCollegate : []),
+    ].filter(Boolean))
+  );
+
+  const seenAttach = new Set();
+  const mergedAllegati = [
+    ...(Array.isArray(primary.allegati) ? primary.allegati : []),
+    ...(Array.isArray(secondary.allegati) ? secondary.allegati : []),
+  ].filter((a) => {
+    const key = typeof a === "string" ? a : JSON.stringify(a || "");
+    if (!key || seenAttach.has(key)) return false;
+    seenAttach.add(key);
+    return true;
+  });
+
+  const noteParts = [
+    String(primary.note || "").trim(),
+    String(secondary.note || "").trim(),
+  ].filter(Boolean);
+  const mergedNote = Array.from(new Set(noteParts)).join("\n\n");
+
+  const batch = writeBatch(db);
+
+  // 1. Aggiorna il viaggio principale mantenendo i campi economici/date del primo
+  batch.update(doc(db, "trips_unified", primary.id), {
+    costoStimato: Number(primary.costoStimato || 0),
+    tetto: primary.tetto !== undefined ? primary.tetto : null,
+    dataInizio: primary.dataInizio || "",
+    dataFine: primary.dataFine || "",
+    fontePagamento: primary.fontePagamento || primary.siPagaDa || "Budget mensile",
+    meseProiezione: primary.meseProiezione || "",
+    speseCollegateIds: mergedSpeseIds,
+    ferieCollegate: mergedFerieIds,
+    allegati: mergedAllegati,
+    note: mergedNote,
+    mergedFromIds: Array.from(
+      new Set([...(Array.isArray(primary.mergedFromIds) ? primary.mergedFromIds : []), secondary.id])
+    ),
+    updatedAt: now,
+  });
+
+  // 2. Sposta tutte le transazioni collegate al viaggio secondario verso il primario (nessuna spesa persa)
+  for (const tx of affectedTxs) {
+    batch.update(doc(db, "transactions", tx.id), {
+      vacationId: primary.id,
+      updatedAt: now,
+    });
+  }
+
+  // 3. Elimina il viaggio assorbito
+  batch.delete(doc(db, "trips_unified", secondary.id));
+
+  await batch.commit();
+
+  return {
+    primaryId: primary.id,
+    secondaryId: secondary.id,
+    relinkedCount: affectedTxs.length,
+    mergedSpeseCount: mergedSpeseIds.length,
+    mergedAllegatiCount: mergedAllegati.length,
+  };
+}
+
+/**
+ * Ripristina il backup Passo 26 (`settings/{uid}_trips_backup_26`).
+ */
+export async function rollbackTripMergeFromBackup(db, user) {
+  if (!user?.uid) throw new Error("Utente non autenticato.");
+  const snap = await getDoc(userConfigDoc(db, "settings", user.uid, "trips_backup_26"));
+  if (!snap.exists()) {
+    throw new Error("Nessun backup Passo 26 trovato.");
+  }
+  const data = snap.data();
+  const batch = writeBatch(db);
+  const now = Timestamp.now();
+
+  if (data.primaryDoc?.id) {
+    const { id, ...rest } = data.primaryDoc;
+    batch.set(doc(db, "trips_unified", id), { ...rest, updatedAt: now }, { merge: false });
+  }
+  if (data.secondaryDoc?.id) {
+    const { id, ...rest } = data.secondaryDoc;
+    batch.set(doc(db, "trips_unified", id), { ...rest, updatedAt: now }, { merge: false });
+  }
+  for (const tx of Array.isArray(data.relinkedTransactions) ? data.relinkedTransactions : []) {
+    if (!tx?.id) continue;
+    batch.update(doc(db, "transactions", tx.id), {
+      vacationId: tx.previousVacationId || null,
+      updatedAt: now,
+    });
+  }
+
+  await batch.commit();
+  return { restored: true };
 }

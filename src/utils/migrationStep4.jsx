@@ -1,5 +1,4 @@
 import {
-  collection,
   getDocs,
   writeBatch,
   doc,
@@ -7,15 +6,11 @@ import {
   Timestamp,
 } from "firebase/firestore";
 import { db } from "../firebase/config";
-import { userQuery, userConfigDoc, userCheckinDocId } from "./userScope";
+import { userQuery, userConfigDoc } from "./userScope";
 import { getTransactionTipo, getContaNelBudget } from "./financeUtils";
 
 export const STEP4_SCHEMA_VERSION = 4;
 
-/**
- * Verifica se un documento di `transactions` ha bisogno della migrazione Step 4.
- * Non sovrascrive mai campi già valorizzati.
- */
 export function needsStep4Migration(data) {
   if (!data) return false;
   return (
@@ -30,10 +25,7 @@ export function needsStep4Migration(data) {
   );
 }
 
-/**
- * Costruisce il patch non distruttivo per un singolo movimento.
- */
-export function buildStep4Patch(data) {
+export function buildStep4Patch(data, uid) {
   const patch = {};
   const inferredTipo = getTransactionTipo(data);
   const inferredBudget = getContaNelBudget({ ...data, tipo: inferredTipo });
@@ -56,8 +48,9 @@ export function buildStep4Patch(data) {
   if (data.nota === undefined) {
     patch.nota = "";
   }
-  if (typeof data.creato_da !== "string" || !data.creato_da) {
-    patch.creato_da = "Gioele";
+  if (uid && data.creato_da !== uid) {
+    patch.autore_nome = patch.autore_nome || data.autore_nome || data.creato_da || "Utente";
+    patch.creato_da = uid;
   }
   if (data.schemaVersion !== STEP4_SCHEMA_VERSION) {
     patch.schemaVersion = STEP4_SCHEMA_VERSION;
@@ -70,31 +63,28 @@ function round2(n) {
   return Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 }
 
-/**
- * Esegue la migrazione automatica non distruttiva su tutta la collezione `transactions`
- * e verifica conteggio e somma importi prima e dopo.
- */
-export async function runStep4MigrationAndVerify() {
-  const colRef = collection(db, "transactions");
+export async function runStep4MigrationAndVerify(user) {
+  if (!user?.uid) {
+    throw new Error("Utente non autenticato per la migrazione Step 4.");
+  }
+  const uid = user.uid;
+  const q = userQuery(db, "transactions", uid);
 
-  // 1. Snapshot PRIMA della migrazione
-  const beforeSnap = await getDocs(colRef);
+  const beforeSnap = await getDocs(q);
   const beforeDocs = beforeSnap.docs.map((d) => ({ id: d.id, data: d.data() }));
   const beforeCount = beforeDocs.length;
   const beforeSum = round2(
     beforeDocs.reduce((acc, item) => acc + Number(item.data.amount || 0), 0)
   );
 
-  // 2. Identifica i documenti da aggiornare (non distruttivo: solo update dei campi mancanti)
   const toMigrate = beforeDocs.filter((item) => needsStep4Migration(item.data));
 
-  // Commit in blocchi da 400 (limite Firestore: 500 ops per batch)
   const CHUNK_SIZE = 400;
   for (let i = 0; i < toMigrate.length; i += CHUNK_SIZE) {
     const chunk = toMigrate.slice(i, i + CHUNK_SIZE);
     const batch = writeBatch(db);
     for (const item of chunk) {
-      const patch = buildStep4Patch(item.data);
+      const patch = buildStep4Patch(item.data, uid);
       if (Object.keys(patch).length > 0) {
         batch.update(doc(db, "transactions", item.id), patch);
       }
@@ -102,8 +92,7 @@ export async function runStep4MigrationAndVerify() {
     await batch.commit();
   }
 
-  // 3. Snapshot DOPO la migrazione (verifica indipendente dal DB)
-  const afterSnap = await getDocs(colRef);
+  const afterSnap = await getDocs(q);
   const afterDocs = afterSnap.docs.map((d) => ({ id: d.id, data: d.data() }));
   const afterCount = afterDocs.length;
   const afterSum = round2(
@@ -127,12 +116,11 @@ export async function runStep4MigrationAndVerify() {
     migratedCount: toMigrate.length,
     remainingUnmigrated,
     integrityOk,
+    creato_da: uid,
     verifiedAt: Timestamp.now(),
   };
 
-  // Salva il report di verifica in Firestore
-  await setDoc(userConfigDoc(db, "settings", user.uid, "migration_step4"), report, { merge: true });
+  await setDoc(userConfigDoc(db, "settings", uid, "migration_step4"), report, { merge: true });
 
   return report;
 }
-

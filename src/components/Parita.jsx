@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useMemo } from "react";
 import { userQuery, userConfigDoc } from "../utils/userScope";
 import { db } from "../firebase/config";
@@ -30,19 +29,18 @@ import { getAuthorName } from "../utils/authUser";
 import {
   formatPeriodMonthLabel,
   getMonthlyBudget,
-  getTransactionDate,
-  getTransactionTipo,
-  isInternalTransfer,
   computeMonthlyBudgetStatus,
   getBudgetMonthForDate,
   getLinkedRefundsMap,
 } from "../utils/financeUtils";
-import { areDescriptionsSimilar } from "../utils/duplicateUtils";
+import { computeSubscriptionsMonthSummary } from "../utils/recurringUtils";
 import {
   createInitialPiano,
   computePianoProjection,
+  getPacTransferTotals,
   formatEuro,
 } from "../utils/pianoUtils";
+import { DEFAULT_TRIP_STATUSES, normalizeTripStatuses } from "../utils/tripStatusesUtils";
 import {
   getBudgetLiberoForMonth,
   getCurrentMonthKey,
@@ -79,70 +77,17 @@ function parseSheetNumber(raw) {
 function getLatestSnapshot(acc) {
   const list = Array.isArray(acc?.saldi_reali) ? acc.saldi_reali : [];
   if (list.length === 0) return null;
-  const sorted = [...list].sort((a, b) =>
+  return [...list].sort((a, b) =>
     String(b.date || "").localeCompare(String(a.date || ""))
-  );
-  return sorted[0];
-}
-
-function isSubscriptionActiveInMonth(sub, year, monthIdx) {
-  if (!sub.endDate) return true;
-  const parts = String(sub.endDate).split("-").map(Number);
-  if (parts.length < 2 || !parts[0] || !parts[1]) return true;
-  const endYear = parts[0];
-  const endMonthIdx = parts[1] - 1;
-  if (year > endYear) return false;
-  if (year === endYear && monthIdx > endMonthIdx) return false;
-  return true;
-}
-
-function isSubscriptionChargedInMonth(sub, monthExpenses) {
-  const candidates = [sub.name, sub.matchText]
-    .map((s) => (s || "").trim())
-    .filter(Boolean);
-  if (candidates.length === 0) return false;
-
-  for (const tx of monthExpenses) {
-    const label = tx.label || "";
-    for (const term of candidates) {
-      if (areDescriptionsSimilar(term, label)) return true;
-    }
-  }
-  return false;
-}
-
-function computePendingRenewalsReserve(subscriptions, transactions, year, monthIdx) {
-  const monthExpenses = transactions.filter((t) => {
-    if (isInternalTransfer(t)) return false;
-    if (getTransactionTipo(t) !== "uscita") return false;
-    const d = getTransactionDate(t);
-    return d.getFullYear() === year && d.getMonth() === monthIdx;
-  });
-
-  const pendingSubs = subscriptions.filter((sub) => {
-    if (!isSubscriptionActiveInMonth(sub, year, monthIdx)) return false;
-    return !isSubscriptionChargedInMonth(sub, monthExpenses);
-  });
-
-  return (
-    Math.round(
-      (pendingSubs.reduce((sum, sub) => {
-        const monthly =
-          sub.cycle === "annuale"
-            ? Number(sub.amount || 0) / 12
-            : Number(sub.amount || 0);
-        return sum + monthly;
-      }, 0) +
-        Number.EPSILON) *
-        100
-    ) / 100
-  );
+  )[0];
 }
 
 export default function Parita({ transactions = [], settings = null, appParams: propAppParams = null }) {
   const [piano, setPiano] = useState(null);
   const [accounts, setAccounts] = useState([]);
   const [subscriptions, setSubscriptions] = useState([]);
+  const [unifiedTrips, setUnifiedTrips] = useState([]);
+  const [tripStatuses, setTripStatuses] = useState(DEFAULT_TRIP_STATUSES);
   const [localAppParams, setLocalAppParams] = useState(null);
   const [sheetValues, setSheetValues] = useState({
     spese_periodo: "",
@@ -176,6 +121,11 @@ export default function Parita({ transactions = [], settings = null, appParams: 
             ...defaults.proiezioneOverrides,
             ...(data.proiezioneOverrides || {}),
           },
+          vociEseguite: {
+            ...defaults.vociEseguite,
+            ...(data.vociEseguite || {}),
+          },
+          vociEseguiteAutoSeeded: Boolean(data.vociEseguiteAutoSeeded),
         });
       } else {
         setPiano(defaults);
@@ -188,6 +138,16 @@ export default function Parita({ transactions = [], settings = null, appParams: 
 
     const unsubSubs = onSnapshot(userQuery(db, "subscriptions", user.uid), (snap) => {
       setSubscriptions(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+
+    const unsubTrips = onSnapshot(userQuery(db, "trips_unified", user.uid), (snap) => {
+      setUnifiedTrips(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+
+    const unsubStatuses = onSnapshot(userConfigDoc(db, "settings", user.uid, "trip_statuses"), (snap) => {
+      if (snap.exists() && Array.isArray(snap.data()?.items)) {
+        setTripStatuses(normalizeTripStatuses(snap.data().items));
+      }
     });
 
     const unsubParams = onSnapshot(userConfigDoc(db, "settings", user.uid, "app_params"), (snap) => {
@@ -219,6 +179,8 @@ export default function Parita({ transactions = [], settings = null, appParams: 
       unsubPiano();
       unsubAccounts();
       unsubSubs();
+      unsubTrips();
+      unsubStatuses();
       unsubParams();
       unsubParita();
     };
@@ -239,9 +201,19 @@ export default function Parita({ transactions = [], settings = null, appParams: 
     [revolutDepositAccount]
   );
 
+  const pacTransferTotals = useMemo(
+    () => getPacTransferTotals(transactions, accounts),
+    [transactions, accounts]
+  );
+
   const projection = useMemo(
-    () => computePianoProjection(piano, latestDepositSnapshot, effectiveAppParams),
-    [piano, latestDepositSnapshot, effectiveAppParams]
+    () =>
+      computePianoProjection(piano, latestDepositSnapshot, effectiveAppParams, {
+        pacBaseAmount: pacTransferTotals.count > 0 ? pacTransferTotals.netTransfers : null,
+        unifiedTrips,
+        tripStatuses,
+      }),
+    [piano, latestDepositSnapshot, effectiveAppParams, pacTransferTotals, unifiedTrips, tripStatuses]
   );
 
   const activePeriod = useMemo(
@@ -276,11 +248,12 @@ export default function Parita({ transactions = [], settings = null, appParams: 
         ? budgetInfo.effettivo
         : getMonthlyBudget(settings, effectiveAppParams, activePeriod.monthKey);
 
-    const reserveCurrent = computePendingRenewalsReserve(
+    const now = new Date();
+    const renewalsSummary = computeSubscriptionsMonthSummary(
       subscriptions,
       transactions,
-      activePeriod.year,
-      activePeriod.monthIdx
+      now.getFullYear(),
+      now.getMonth()
     );
 
     return {
@@ -288,7 +261,10 @@ export default function Parita({ transactions = [], settings = null, appParams: 
       deposito_fine_piano: projection.finalDeposit,
       etf_fine_piano: projection.finalEtf,
       budget_libero: budgetLibero,
-      rinnovi_riserva: reserveCurrent,
+      rinnovi_riserva: renewalsSummary.toReserve,
+      renewalsMonthLabel: renewalsSummary.monthLabel,
+      renewalsPendingCount: renewalsSummary.pendingCount,
+      renewalsChargedCount: renewalsSummary.chargedCount,
       periodLabel: formatPeriodMonthLabel(activePeriod.endDate),
       periodRange: activePeriod.shortRange,
     };
@@ -318,8 +294,8 @@ export default function Parita({ transactions = [], settings = null, appParams: 
       },
       {
         key: "rinnovi_riserva",
-        label: `Rinnovi da riservare (${computedMetrics.periodLabel})`,
-        hint: "Stesso calcolo della pagina Fissi per il periodo in corso",
+        label: `Rinnovi da riservare (${computedMetrics.renewalsMonthLabel})`,
+        hint: `${computedMetrics.renewalsPendingCount} da addebitare • ${computedMetrics.renewalsChargedCount} già addebitati (stessa funzione di Fissi)`,
       },
     ];
 

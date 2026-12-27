@@ -1,13 +1,11 @@
-
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
+import { userQuery, userConfigDoc } from "../utils/userScope";
 import { db } from '../firebase/config';
 import {
   collection,
   addDoc,
   updateDoc,
   onSnapshot,
-  query,
   deleteDoc,
   doc,
   getDoc,
@@ -35,16 +33,12 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { getAuthorName } from '../utils/authUser';
-import { formatCurrency,
+import {
   formatPeriodMonthLabel,
   getTransactionDate,
-  getTransactionTipo,
-  isInternalTransfer,
 } from '../utils/financeUtils';
-import {
-  areDescriptionsSimilar,
-  normalizeDescription,
-} from '../utils/duplicateUtils';
+import { normalizeDescription } from '../utils/duplicateUtils';
+import { computeSubscriptionsMonthSummary } from '../utils/recurringUtils';
 import LastUpdatedBar from './LastUpdatedBar';
 
 const CATEGORIES = [
@@ -131,35 +125,6 @@ const EMPTY_FORM = {
   cycle: 'mensile',
 };
 
-function isActiveInMonth(sub, year, monthIdx) {
-  if (!sub.endDate) return true;
-  const parts = String(sub.endDate).split('-').map(Number);
-  if (parts.length < 2 || !parts[0] || !parts[1]) return true;
-  const endYear = parts[0];
-  const endMonthIdx = parts[1] - 1;
-  if (year > endYear) return false;
-  if (year === endYear && monthIdx > endMonthIdx) return false;
-  return true;
-}
-
-function findMatchingTransaction(sub, monthExpenses) {
-  const candidates = [sub.name, sub.matchText]
-    .map((s) => (s || '').trim())
-    .filter(Boolean);
-
-  if (candidates.length === 0) return null;
-
-  for (const tx of monthExpenses) {
-    const label = tx.label || '';
-    for (const term of candidates) {
-      if (areDescriptionsSimilar(term, label)) {
-        return tx;
-      }
-    }
-  }
-  return null;
-}
-
 export default function Abbonamenti({ transactions = [] }) {
   const [subscriptions, setSubscriptions] = useState([]);
   const [loadedSubs, setLoadedSubs] = useState(false);
@@ -180,7 +145,6 @@ export default function Abbonamenti({ transactions = [] }) {
     new Date(selectedYear, selectedMonthIdx, 1)
   );
 
-  // 1. Carica rinnovi ricorrenti da Firestore
   useEffect(() => {
     if (!user) return;
     const q = userQuery(db, "subscriptions", user.uid);
@@ -191,7 +155,6 @@ export default function Abbonamenti({ transactions = [] }) {
     return unsubscribe;
   }, [user]);
 
-  // 2. Seed automatico non distruttivo dei dati iniziali (1 sola volta)
   useEffect(() => {
     if (!user || !loadedSubs || seedCheckedRef.current) return;
     seedCheckedRef.current = true;
@@ -237,7 +200,6 @@ export default function Abbonamenti({ transactions = [] }) {
     runSeedIfNeeded().catch((err) => console.error("Errore seed Fissi:", err));
   }, [user, loadedSubs, subscriptions]);
 
-  // Mesi selezionabili (mese corrente + mesi presenti nei movimenti)
   const availableMonths = useMemo(() => {
     const map = new Map();
     map.set(currentMonthKey, {
@@ -262,62 +224,13 @@ export default function Abbonamenti({ transactions = [] }) {
     return Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp);
   }, [transactions, currentMonthKey]);
 
-  // Uscite reali del mese selezionato (per verificare "già addebitato" vs "da addebitare")
-  const monthExpenses = useMemo(() => {
-    return transactions.filter((t) => {
-      if (isInternalTransfer(t)) return false;
-      if (getTransactionTipo(t) !== 'uscita') return false;
-      const d = getTransactionDate(t);
-      return d.getMonth() === selectedMonthIdx && d.getFullYear() === selectedYear;
-    });
-  }, [transactions, selectedMonthIdx, selectedYear]);
+  const summary = useMemo(
+    () => computeSubscriptionsMonthSummary(subscriptions, transactions, selectedYear, selectedMonthIdx),
+    [subscriptions, transactions, selectedYear, selectedMonthIdx]
+  );
 
-  // Arricchisci ogni rinnovo con stato per il mese selezionato
-  const enrichedSubs = useMemo(() => {
-    return subscriptions
-      .map((sub) => {
-        const active = isActiveInMonth(sub, selectedYear, selectedMonthIdx);
-        const matchedTx = active ? findMatchingTransaction(sub, monthExpenses) : null;
-        const monthlyCost =
-          sub.cycle === 'annuale'
-            ? Number(sub.amount || 0) / 12
-            : Number(sub.amount || 0);
-
-        return {
-          ...sub,
-          active,
-          matchedTx,
-          monthlyCost,
-          status: !active ? 'ended' : matchedTx ? 'charged' : 'pending',
-        };
-      })
-      .sort((a, b) => {
-        // Ordina: Da addebitare -> Già addebitato -> Terminato; poi per giorno del mese
-        const order = { pending: 0, charged: 1, ended: 2 };
-        if (order[a.status] !== order[b.status]) {
-          return order[a.status] - order[b.status];
-        }
-        const dayA = Number(a.dayOfMonth) || 99;
-        const dayB = Number(b.dayOfMonth) || 99;
-        if (dayA !== dayB) return dayA - dayB;
-        return (a.name || '').localeCompare(b.name || '', 'it');
-      });
-  }, [subscriptions, selectedYear, selectedMonthIdx, monthExpenses]);
-
-  const totals = useMemo(() => {
-    const activeSubs = enrichedSubs.filter((s) => s.active);
-    const totalMonthly = activeSubs.reduce((acc, s) => acc + s.monthlyCost, 0);
-    const toReserve = activeSubs
-      .filter((s) => s.status === 'pending')
-      .reduce((acc, s) => acc + s.monthlyCost, 0);
-    const alreadyCharged = activeSubs
-      .filter((s) => s.status === 'charged')
-      .reduce((acc, s) => acc + Number(s.matchedTx?.amount ?? s.monthlyCost), 0);
-    const pendingCount = activeSubs.filter((s) => s.status === 'pending').length;
-    const chargedCount = activeSubs.filter((s) => s.status === 'charged').length;
-
-    return { totalMonthly, toReserve, alreadyCharged, pendingCount, chargedCount };
-  }, [enrichedSubs]);
+  const enrichedSubs = summary.enriched;
+  const totals = summary;
 
   const openCreateDialog = () => {
     setEditingSub(null);
@@ -387,7 +300,6 @@ export default function Abbonamenti({ transactions = [] }) {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-700 pb-20">
-      {/* HEADER + SELETTORE MESE */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h2 className="text-2xl font-black tracking-tight text-slate-900">Fissi & Rinnovi</h2>
@@ -415,7 +327,6 @@ export default function Abbonamenti({ transactions = [] }) {
         </div>
       </div>
 
-      {/* CARD PRINCIPALE: DA RISERVARE + RIEPILOGO */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Card className="md:col-span-2 border-none shadow-xl rounded-[2rem] bg-slate-900 text-white">
           <CardContent className="p-6 flex items-center justify-between gap-4">
@@ -448,13 +359,12 @@ export default function Abbonamenti({ transactions = [] }) {
               € {totals.totalMonthly.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
             <p className="text-[10px] text-blue-100/80 font-medium mt-1">
-              {enrichedSubs.filter((s) => s.active).length} rinnovi attivi in questo mese
+              {totals.activeCount} rinnovi attivi in questo mese
             </p>
           </CardContent>
         </Card>
       </div>
 
-      {/* DIALOG CREA / MODIFICA */}
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
         <DialogContent className="sm:max-w-[460px] max-h-[90vh] overflow-y-auto rounded-[2rem] border-none shadow-2xl bg-white">
           <DialogHeader>
@@ -534,7 +444,6 @@ export default function Abbonamenti({ transactions = [] }) {
               </div>
             </div>
 
-            {/* IMPORTO VARIABILE SI/NO */}
             <div className="p-3 bg-slate-50 rounded-2xl flex items-center justify-between">
               <div>
                 <p className="text-xs font-black text-slate-800 uppercase">Importo variabile?</p>
@@ -574,9 +483,6 @@ export default function Abbonamenti({ transactions = [] }) {
                 onChange={(e) => setForm({ ...form, matchText: e.target.value })}
                 className="bg-slate-50 border-none rounded-xl text-xs font-semibold"
               />
-              <p className="text-[10px] text-slate-400">
-                Usato per riconoscere automaticamente se il rinnovo è già stato addebitato nel mese.
-              </p>
             </div>
 
             <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 rounded-xl h-11 font-bold mt-2">
@@ -586,7 +492,6 @@ export default function Abbonamenti({ transactions = [] }) {
         </DialogContent>
       </Dialog>
 
-      {/* ELENCO RINNOVI */}
       <div className="grid grid-cols-1 gap-3">
         {enrichedSubs.map((sub) => (
           <Card
@@ -655,11 +560,6 @@ export default function Abbonamenti({ transactions = [] }) {
                         <AlertCircle size={10} /> Fino al {new Date(sub.endDate).toLocaleDateString('it-IT', { month: 'short', year: 'numeric' })}
                       </span>
                     )}
-                    {sub.matchText && (
-                      <span className="normal-case text-slate-400">
-                        Estratti: "{sub.matchText}"
-                      </span>
-                    )}
                   </div>
 
                   {sub.matchedTx && (
@@ -683,11 +583,6 @@ export default function Abbonamenti({ transactions = [] }) {
                       maximumFractionDigits: 2,
                     })}
                   </p>
-                  {sub.cycle === 'annuale' && (
-                    <p className="text-[10px] text-slate-400 font-bold">
-                      € {(Number(sub.amount || 0) / 12).toFixed(2)} / mese
-                    </p>
-                  )}
                 </div>
                 <div className="flex items-center gap-1">
                   <button
@@ -709,12 +604,6 @@ export default function Abbonamenti({ transactions = [] }) {
             </CardContent>
           </Card>
         ))}
-
-        {enrichedSubs.length === 0 && (
-          <p className="text-center text-slate-400 py-8 text-sm font-bold">
-            Nessun rinnovo ricorrente registrato.
-          </p>
-        )}
       </div>
     </div>
   );

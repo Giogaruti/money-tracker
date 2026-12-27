@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc, Timestamp } from "firebase/firestore";
+import { doc, getDoc, setDoc, deleteField, Timestamp } from "firebase/firestore";
 import { userQuery, userConfigDoc, userCheckinDocId } from "./userScope";
 import { getAuthorName, resolveAuthorDisplay } from "./authUser";
 import { createDefaultYearData, mergeHolidaysWithDefaults, FERIE_CATEGORIES_META } from "./ferieUtils";
@@ -373,13 +373,6 @@ export function mergeAppParamsWithDefaults(saved) {
   };
 }
 
-/**
- * Restituisce il valore numerico effettivo di un parametro nel mese `monthKey` (YYYY-MM),
- * rispettando la data di decorrenza:
- * - se monthKey < decorrenza (YYYY-MM), usa `valorePrecedente`
- * - altrimenti usa `valore`
- * Se il valore applicabile è vuoto/mancante, restituisce `null` (mai inventare numeri).
- */
 export function getNumericParamForMonth(paramObj, monthKey = null) {
   if (!paramObj || typeof paramObj !== "object") return null;
   const decMonth = paramObj.decorrenza ? String(paramObj.decorrenza).slice(0, 7) : "";
@@ -395,12 +388,6 @@ export function getCurrentMonthKey() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
-/**
- * Calcola il budget mensile libero per uno specifico mese `monthKey` (YYYY-MM).
- * Formula: stipendioNetto(mese) - pacMensileTotale(mese) - versamentoDeposito(mese)
- * oppure valore forzato a mano se attivo.
- * Se manca un parametro necessario, restituisce `null`.
- */
 export function getBudgetLiberoForMonth(params, monthKey = getCurrentMonthKey()) {
   if (!params) return { calcolato: null, isForzato: false, effettivo: null };
   const p = params;
@@ -446,9 +433,6 @@ export function getFerieSogliaScadenzaMesi(params) {
   return Number.isFinite(n) ? n : null;
 }
 
-/**
- * Genera l'elenco di mesi YYYY-MM da startMonthKey a endMonthKey (inclusi).
- */
 export function generateMonthRange(startMonthKey, endMonthKey) {
   if (!startMonthKey || !endMonthKey) return [];
   const [sy, sm] = String(startMonthKey).split("-").map(Number);
@@ -479,9 +463,6 @@ export function generateMonthRange(startMonthKey, endMonthKey) {
   return list;
 }
 
-/**
- * Costruisce la vista `ferie_config` fusa con `appParams` (unica fonte di verità).
- */
 export function buildFerieConfigFromAppParams(baseFerieConfig, appParams) {
   if (!appParams) return baseFerieConfig;
   const base = baseFerieConfig || {};
@@ -551,9 +532,6 @@ export function buildFerieConfigFromAppParams(baseFerieConfig, appParams) {
   };
 }
 
-/**
- * Fonde `ferie_banca_ore/main` (accrediti) con l'ancora e l'ordine scalo di `appParams`.
- */
 export function buildBancaOreDocFromAppParams(baseBancaOreDoc, appParams) {
   const normalizedBase = mergeBancaOreDocWithDefaults(baseBancaOreDoc);
   if (!appParams?.bancaOre) return normalizedBase;
@@ -583,12 +561,27 @@ export async function loadOrMigrateAppParams(db, user) {
   const initial = createInitialAppParams();
 
   try {
-    const [pianoSnap, budgetSnap, ferieSnap, boSnap] = await Promise.all([
+    const [sharedSnap, pianoSnap, budgetSnap, ferieSnap, boSnap] = await Promise.all([
+      getDoc(userConfigDoc(db, "settings", user.uid, "shared")),
       getDoc(userConfigDoc(db, "settings", user.uid, "piano")),
       getDoc(userConfigDoc(db, "settings", user.uid, "budget_mensile")),
       getDoc(userConfigDoc(db, "ferie_config", user.uid)),
       getDoc(userConfigDoc(db, "ferie_banca_ore", user.uid)),
     ]);
+
+    if (sharedSnap.exists()) {
+      const sd = sharedSnap.data();
+      if (hasParamValue(sd?.monthlyBudget) && Number.isFinite(Number(sd.monthlyBudget))) {
+        initial.budget.budgetLiberoForzato = {
+          attivo: true,
+          valore: Number(sd.monthlyBudget),
+          valorePrecedente: Number(sd.monthlyBudget),
+          unita: "EUR",
+          decorrenza: "2026-10-01",
+          nota: "Migrato una volta da settings.monthlyBudget",
+        };
+      }
+    }
 
     if (pianoSnap.exists()) {
       const pd = pianoSnap.data();
@@ -747,11 +740,10 @@ export async function saveAppParamsAndSync(db, params, user, changeNote = "Aggio
 
   await setDoc(userConfigDoc(db, "settings", user.uid, "app_params"), payload, { merge: true });
 
-  // Sync 1: settings/shared (monthlyBudget per mese corrente)
-  const { effettivo: monthlyBudget } = getBudgetLiberoForMonth(payload, getCurrentMonthKey());
+  // Rimuove il campo legacy monthlyBudget dal documento shared (unica fonte: app_params)
   await setDoc(
     userConfigDoc(db, "settings", user.uid, "shared"),
-    { monthlyBudget, creato_da: user.uid, autore_nome: author, updatedAt: now },
+    { monthlyBudget: deleteField(), creato_da: user.uid, autore_nome: author, updatedAt: now },
     { merge: true }
   );
 
@@ -972,7 +964,6 @@ export function formatAppParamsPlainText(rawParams) {
     `  - Ordine consumo lotti: ${p.bancaOre.ordineScalo.valore === "recente_prima" ? "più recente prima" : "chi scade prima (FIFO)"}`,
   ];
 
-  return lines.join("\n");
+  return lines.join("
+");
 }
-
-

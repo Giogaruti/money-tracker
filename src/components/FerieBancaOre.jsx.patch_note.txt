@@ -1,0 +1,2 @@
+In src/components/FerieBancaOre.jsx:
+- Usa `state.ancora?.ore ?? ""`, `state.ancora?.data ?? ""`, `state.ancora?.lottoAnno ?? ""` come valori iniziali di useState per evitare "undefined" quando l'ancora non è ancora definita su un account migrato.

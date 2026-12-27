@@ -37,7 +37,7 @@ import {
 } from "lucide-react";
 import { getAuthorName, resolveAuthorDisplay } from '../utils/authUser';
 import { STEP4_SCHEMA_VERSION } from '../utils/migrationStep4';
-import { getPacTransferTotals } from '../utils/pianoUtils';
+import { computePacAccountContributions } from '../utils/pianoUtils';
 import LastUpdatedBar from './LastUpdatedBar';
 
 function getTodayIso() {
@@ -55,28 +55,26 @@ function getSortedSnapshots(piano) {
   });
 }
 
-export default function Patrimonio({ transactions = [] }) {
+export default function Patrimonio({ transactions = [], appParams = null }) {
   const [accounts, setAccounts] = useState([]);
   const [newAcc, setNewAcc] = useState({
     nome: '',
     tipo: 'Conto Deposito',
     saldoIniziale: '',
     dataSaldo: getTodayIso(),
+    dataInizioPac: '',
     tassoAnnuo: '',
   });
   const [isCreateOpen, setIsCreateOpen] = useState(false);
 
-  // Dialog istantanea "Saldo reale dichiarato" / "Valore di mercato dichiarato"
   const [snapshotTarget, setSnapshotTarget] = useState(null);
   const [snapshotAmount, setSnapshotAmount] = useState('');
   const [snapshotDate, setSnapshotDate] = useState(getTodayIso());
   const [snapshotNote, setSnapshotNote] = useState('');
   const [isSnapshotOpen, setIsSnapshotOpen] = useState(false);
 
-  // Dialog cronologia istantanee
   const [historyTargetId, setHistoryTargetId] = useState(null);
 
-  // Dialog trasferimento (Versa / Preleva) — NON sporca il saldo reale dichiarato
   const [activePlan, setActivePlan] = useState(null);
   const [actionType, setActionType] = useState('saving');
   const [actionAmount, setActionAmount] = useState('');
@@ -99,7 +97,6 @@ export default function Patrimonio({ transactions = [] }) {
     [accounts, historyTargetId]
   );
 
-  // Crea un nuovo conto/strumento (con eventuale prima istantanea di saldo reale)
   const handleCreateAccount = async (e) => {
     e.preventDefault();
     if (!newAcc.nome.trim() || !user) return;
@@ -127,6 +124,7 @@ export default function Patrimonio({ transactions = [] }) {
       nome: newAcc.nome.trim(),
       tipo: newAcc.tipo,
       capitaleIniziale: newAcc.tipo === 'PAC' && hasInitialVal ? parsedVal : 0,
+      dataInizioPac: newAcc.tipo === 'PAC' ? (newAcc.dataInizioPac || '') : '',
       tassoAnnuo:
         newAcc.tipo === 'Conto Deposito'
           ? parseFloat(newAcc.tassoAnnuo) / 100 || 0
@@ -145,12 +143,12 @@ export default function Patrimonio({ transactions = [] }) {
       tipo: 'Conto Deposito',
       saldoIniziale: '',
       dataSaldo: getTodayIso(),
+      dataInizioPac: '',
       tassoAnnuo: '',
     });
     setIsCreateOpen(false);
   };
 
-  // Salva una nuova istantanea "Saldo reale dichiarato" / "Valore di mercato dichiarato"
   const openSnapshotDialog = (acc) => {
     const latest = getSortedSnapshots(acc)[0];
     setSnapshotTarget(acc);
@@ -215,7 +213,6 @@ export default function Patrimonio({ transactions = [] }) {
     toast.success("Istantanea eliminata");
   };
 
-  // Registra un trasferimento (Versa / Preleva) nei movimenti SENZA alterare il saldo reale dichiarato
   const handleExecuteTransfer = async (e) => {
     e.preventDefault();
     if (!actionAmount || !user || !activePlan) return;
@@ -259,22 +256,11 @@ export default function Patrimonio({ transactions = [] }) {
     const latestSnap = snapshots[0] || null;
     const isPac = acc.tipo === 'PAC';
 
-    const pacTransferInfo = isPac
-      ? getPacTransferTotals(transactions, accounts, { account: acc })
-      : { netTransfers: 0, count: 0 };
+    const pacContrib = isPac
+      ? computePacAccountContributions(acc, transactions, accounts, appParams)
+      : { amount: 0, source: 'none', transfersCount: 0 };
 
-    const declaredBase =
-      acc.capitaleBase !== undefined && acc.capitaleBase !== null && acc.capitaleBase !== ''
-        ? Number(acc.capitaleBase)
-        : null;
-
-    const totaleVersatoPac = isPac
-      ? pacTransferInfo.count > 0
-        ? pacTransferInfo.netTransfers
-        : declaredBase !== null && Number.isFinite(declaredBase)
-        ? declaredBase
-        : Number(acc.capitaleIniziale || 0)
-      : null;
+    const totaleVersatoPac = isPac ? pacContrib.amount : null;
 
     const declaredValue = latestSnap ? Number(latestSnap.amount) : null;
     const marketDelta =
@@ -289,7 +275,8 @@ export default function Patrimonio({ transactions = [] }) {
       declaredValue,
       totaleVersatoPac,
       marketDelta,
-      transfersCount: pacTransferInfo.count,
+      transfersCount: pacContrib.transfersCount,
+      pacSource: pacContrib.source,
     };
   };
 
@@ -308,18 +295,27 @@ export default function Patrimonio({ transactions = [] }) {
   const pacSummary = useMemo(() => {
     const pacs = accounts.filter((a) => a.tipo === 'PAC');
     if (pacs.length === 0) return null;
-    const totalTransfers = getPacTransferTotals(transactions, pacs).netTransfers;
+    const totalContributions = pacs.reduce((sum, acc) => {
+      const c = computePacAccountContributions(acc, transactions, pacs, appParams);
+      return sum + Number(c.amount || 0);
+    }, 0);
     const totalMarket = pacs.reduce((sum, acc) => {
       const latest = getSortedSnapshots(acc)[0];
       return sum + (latest ? Number(latest.amount || 0) : 0);
     }, 0);
     const hasAnyMarket = pacs.some((acc) => getSortedSnapshots(acc).length > 0);
-    return { count: pacs.length, totalTransfers, totalMarket, hasAnyMarket };
-  }, [accounts, transactions]);
+    return { count: pacs.length, totalContributions, totalMarket, hasAnyMarket };
+  }, [accounts, transactions, appParams]);
+
+  const getPacSourceLabel = (source) => {
+    if (source === 'storico_trasferimenti') return 'storico trasferimenti';
+    if (source === 'parametri_decorrenza') return 'parametri & decorrenza';
+    if (source === 'base_dichiarata') return 'base dichiarata';
+    return 'iniziale';
+  };
 
   return (
     <div className="space-y-6 animate-in fade-in duration-700 pb-20 px-2">
-      {/* HEADER */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-[2.5rem] shadow-sm border border-slate-100">
         <div>
           <h2 className="text-2xl font-black tracking-tight text-slate-900">Conti</h2>
@@ -394,6 +390,19 @@ export default function Patrimonio({ transactions = [] }) {
                   />
                 </div>
               </div>
+              {newAcc.tipo === 'PAC' && (
+                <div className="space-y-1.5">
+                  <Label className="text-[10px] font-black uppercase text-slate-400">
+                    Data partenza PAC (opzionale, per calcolo da Impostazioni)
+                  </Label>
+                  <Input
+                    type="date"
+                    value={newAcc.dataInizioPac}
+                    onChange={(e) => setNewAcc({ ...newAcc, dataInizioPac: e.target.value })}
+                    className="bg-slate-50 border-none rounded-xl h-11 font-bold text-xs"
+                  />
+                </div>
+              )}
               {newAcc.tipo === 'Conto Deposito' && (
                 <div className="space-y-1.5">
                   <Label className="text-[10px] font-black uppercase text-slate-400">
@@ -420,7 +429,6 @@ export default function Patrimonio({ transactions = [] }) {
         </Dialog>
       </div>
 
-      {/* CARD RIEPILOGO TOTALE SALDI REALI DICHIARATI */}
       <Card className="border-none shadow-xl rounded-[2rem] bg-slate-900 text-white">
         <CardContent className="p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div className="flex items-center gap-4">
@@ -448,7 +456,7 @@ export default function Patrimonio({ transactions = [] }) {
               <p className="text-slate-200 font-bold">
                 Versamenti storici:{" "}
                 <strong className="text-white">
-                  € {pacSummary.totalTransfers.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  € {pacSummary.totalContributions.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </strong>
               </p>
               <p className="text-slate-200 font-bold">
@@ -464,7 +472,6 @@ export default function Patrimonio({ transactions = [] }) {
         </CardContent>
       </Card>
 
-      {/* MODALE NUOVA ISTANTANEA SALDO REALE */}
       <Dialog open={isSnapshotOpen} onOpenChange={setIsSnapshotOpen}>
         <DialogContent className="bg-white rounded-[2rem] border-none shadow-2xl">
           <DialogHeader>
@@ -523,7 +530,6 @@ export default function Patrimonio({ transactions = [] }) {
         </DialogContent>
       </Dialog>
 
-      {/* MODALE CRONOLOGIA ISTANTANEE */}
       <Dialog open={!!historyTarget} onOpenChange={(open) => !open && setHistoryTargetId(null)}>
         <DialogContent className="bg-white rounded-[2rem] border-none shadow-2xl max-w-md max-h-[85vh] overflow-y-auto">
           <DialogHeader>
@@ -584,7 +590,6 @@ export default function Patrimonio({ transactions = [] }) {
         </DialogContent>
       </Dialog>
 
-      {/* MODALE TRASFERIMENTI (VERSA / PRELEVA) */}
       <Dialog open={isActionOpen} onOpenChange={setIsActionOpen}>
         <DialogContent className="bg-white rounded-[2rem] border-none shadow-2xl">
           <DialogHeader>
@@ -622,7 +627,6 @@ export default function Patrimonio({ transactions = [] }) {
         </DialogContent>
       </Dialog>
 
-      {/* GRIGLIA CONTI & STRUMENTI */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {accounts.length === 0 && (
           <Card className="border-none shadow-sm rounded-[2rem] bg-white md:col-span-2">
@@ -709,7 +713,7 @@ export default function Patrimonio({ transactions = [] }) {
                   <div className="p-3.5 rounded-2xl bg-blue-50/60 border border-blue-100 space-y-2">
                     <div className="flex justify-between items-center text-xs">
                       <span className="text-[10px] font-black uppercase text-blue-800">
-                        Versamenti PAC ({m.transfersCount > 0 ? 'storico trasferimenti' : 'base dichiarata'})
+                        Versamenti PAC ({getPacSourceLabel(m.pacSource)})
                       </span>
                       <span className="font-black text-slate-900">
                         € {Number(m.totaleVersatoPac || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}

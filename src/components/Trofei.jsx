@@ -6,10 +6,10 @@ import {
   Zap, Ghost, Coffee, Sparkles, Crown, Gem, Award, Skull, Dices, Moon, ShoppingBag
 } from "lucide-react";
 import LastUpdatedBar from './LastUpdatedBar';
-import { formatCurrency, getMonthlyBudget, isInternalTransfer, getTransactionDate } from '../utils/financeUtils';
+import { getMonthlyBudget, isInternalTransfer, getTransactionDate } from '../utils/financeUtils';
 
-export default function Trofei({ transactions, settings }) {
-  const budget = getMonthlyBudget(settings);
+export default function Trofei({ transactions, settings, appParams = null }) {
+  const budget = getMonthlyBudget(settings, appParams);
 
   const achievements = useMemo(() => {
     const now = new Date();
@@ -38,7 +38,7 @@ export default function Trofei({ transactions, settings }) {
     const hasBigSpenderSingle = expenses.some((t) => t.amount >= 200);
     const hasRepeatingDigits = transactions.some((t) => {
       const str = t.amount.toString().replace('.', '');
-      return /^([0-9])\1+$/.test(str) && str.length >= 2;
+      return /^([0-9])+$/.test(str) && str.length >= 2;
     });
 
     const daysInMonthSoFar = now.getDate();
@@ -55,13 +55,13 @@ export default function Trofei({ transactions, settings }) {
       { id: 's_goal', tier: 'silver', title: 'Sognatore', desc: 'Crea e finanzia attivamente un tuo obiettivo di spesa.', icon: Target, unlocked: goals.length >= 1 },
       { id: 's_coffee', tier: 'silver', title: 'Dipendente da Caffeina', desc: 'Registra almeno 10 voci tra caffè, bar o colazioni.', icon: Coffee, unlocked: hasCaffeineAddiction },
       { id: 'g_100_trans', tier: 'gold', title: 'Veterano dei Conti', desc: 'Colleziona ben 100 transazioni nel tuo database.', icon: Trophy, unlocked: totalTransactionsCount >= 100 },
-      { id: 'g_budget', tier: 'gold', title: 'Sotto Controllo', desc: 'Chiudi il mese rimanendo rigorosamente sotto il budget.', icon: Flame, unlocked: totalSpent < budget && totalSpent > 0 },
+      { id: 'g_budget', tier: 'gold', title: 'Sotto Controllo', desc: 'Chiudi il mese rimanendo rigorosamente sotto il budget.', icon: Flame, unlocked: budget !== null && totalSpent < budget && totalSpent > 0 },
       { id: 'g_big_spender', tier: 'gold', title: 'Colpo Grosso', desc: 'Registra una singola spesa superiore o uguale a 200€.', icon: ShoppingBag, unlocked: hasBigSpenderSingle },
       { id: 'g_serial_saver', tier: 'gold', title: 'Risparmiatore Seriale', desc: 'Effettua almeno 5 versamenti nei tuoi obiettivi.', icon: Sparkles, unlocked: savings.length >= 5 },
       { id: 'd_master', tier: 'diamond', title: 'Magnate di Wall Street', desc: 'Supera quota 250 transazioni totali registrate.', icon: Crown, unlocked: totalTransactionsCount >= 250 },
       { id: 'd_rich', tier: 'diamond', title: 'Tesoriere Supremo', desc: 'Accumula 20 versamenti di risparmio o nei tuoi obiettivi.', icon: Gem, unlocked: savings.length >= 20 },
       { id: 'ee_matrix', tier: 'secret', title: 'Glitch nel Matrix', desc: 'Inserisci un importo composto da cifre tutte uguali (es. 55, 333€).', icon: Dices, unlocked: hasRepeatingDigits },
-      { id: 'ee_night', tier: 'secret', title: 'Shopping Notturno', desc: 'Registra una spesa di categoria "shopping" in piena notte (tra l\'1:00 e le 4:00).', icon: Moon, unlocked: hasMidnightShopping },
+      { id: 'ee_night', tier: 'secret', title: 'Shopping Notturno', desc: 'Registra una spesa di categoria "shopping" in piena notte (tra l'1:00 e le 4:00).', icon: Moon, unlocked: hasMidnightShopping },
       { id: 'ee_lucky', tier: 'secret', title: 'Numero della Fortuna', desc: 'Inserisci un importo magico (es. 42, 777€ o cifre con la combinazione 69).', icon: Ghost, unlocked: hasLuckyNumber },
       { id: 'ee_broke', tier: 'secret', title: 'Bancarotta Virtuale', desc: 'Registra una transazione di spesa superiore a 1.000€ in un sol colpo.', icon: Skull, unlocked: expenses.some((t) => t.amount >= 1000) }
     ];
@@ -129,4 +129,3 @@ export default function Trofei({ transactions, settings }) {
     </div>
   );
 }
-

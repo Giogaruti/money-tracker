@@ -21,6 +21,7 @@ export function createInitialPiano() {
     regole: DEFAULT_PIANO_RULES,
     proiezioneOverrides: {},
     vociEseguite: {},
+    vociEseguiteAutoSeeded: false,
   };
 }
 
@@ -67,6 +68,100 @@ function toIsoDateSafe(val) {
   const s = String(val).trim();
   const match = s.match(/\d{4}-\d{2}-\d{2}/);
   return match ? match[0] : "";
+}
+
+function monthKeyFromIso(iso) {
+  const s = String(iso || "").trim();
+  const m = s.match(/^(\d{4}-\d{2})/);
+  return m ? m[1] : "";
+}
+
+function getPacInstrumentMonthlyAmount(account, appParams, monthKey) {
+  const accName = String(account?.nome || "").trim().toLowerCase();
+  const schedules = Array.isArray(appParams?.risparmio?.pacRipartizioni)
+    ? appParams.risparmio.pacRipartizioni
+    : [];
+
+  if (schedules.length > 0 && accName) {
+    const applicable = schedules
+      .filter((r) => {
+        const dec = monthKeyFromIso(r?.decorrenza || r?.dal);
+        return !dec || !monthKey || dec <= monthKey;
+      })
+      .sort((a, b) =>
+        monthKeyFromIso(b?.decorrenza || b?.dal).localeCompare(
+          monthKeyFromIso(a?.decorrenza || a?.dal)
+        )
+      );
+
+    for (const sched of applicable) {
+      const tools = Array.isArray(sched?.strumenti) ? sched.strumenti : [];
+      const matched = tools.find((st) => {
+        const stName = String(st?.nome || "").trim().toLowerCase();
+        return stName && (accName.includes(stName) || stName.includes(accName));
+      });
+      if (matched && hasParamValue(matched.importo)) {
+        return Number(matched.importo);
+      }
+    }
+  }
+
+  return getNumericParamForMonth(appParams?.risparmio?.pacMensileTotale, monthKey);
+}
+
+export function getExtraOccurrenceKey(it, monthKey) {
+  const [yStr] = String(monthKey).split("-");
+  const baseId = it?.id || it?.nome || "extra";
+  return it?.ricorrenzaAnnuale ? `extra_${baseId}_${yStr}` : `extra_${baseId}_${monthKey}`;
+}
+
+export function computeAutoExecutedMap(appParams, latestDepositSnapshot, currentMonthKey = getCurrentMonthKey()) {
+  const snapDateIso = toIsoDateSafe(latestDepositSnapshot?.date);
+  if (!snapDateIso || !appParams) return {};
+
+  const autoMap = {};
+  const [curY, curM] = String(currentMonthKey).split("-").map(Number);
+  const snapMonthKey = snapDateIso.slice(0, 7);
+
+  const depositDec = String(appParams?.risparmio?.versamentoDeposito?.decorrenza || "");
+  const depositDay = depositDec && /^\d{4}-\d{2}-\d{2}$/.test(depositDec)
+    ? Number(depositDec.slice(8, 10))
+    : 1;
+
+  if (curY && curM) {
+    const candidateIso = `${curY}-${String(curM).padStart(2, "0")}-${String(
+      Math.min(28, Math.max(1, depositDay))
+    ).padStart(2, "0")}`;
+    if (snapMonthKey > currentMonthKey || candidateIso <= snapDateIso) {
+      autoMap[`versamento_${currentMonthKey}`] = true;
+    }
+  }
+
+  const extraItems = Array.isArray(appParams?.stipendio?.mensilitaExtra)
+    ? appParams.stipendio.mensilitaExtra
+    : [];
+
+  extraItems.forEach((it) => {
+    const { day, month } = getExtraDayMonth(it);
+    if (!month) return;
+    const occKey = getExtraOccurrenceKey(it, currentMonthKey);
+
+    if (it.ricorrenzaAnnuale && curY) {
+      const effIso = `${curY}-${String(month).padStart(2, "0")}-${String(
+        Math.min(28, Math.max(1, day || 15))
+      ).padStart(2, "0")}`;
+      if (month === curM && effIso <= snapDateIso) {
+        autoMap[occKey] = true;
+      }
+    } else if (it.data) {
+      const rawIso = toIsoDateSafe(it.data);
+      if (rawIso && rawIso <= snapDateIso && rawIso.slice(0, 7) === currentMonthKey) {
+        autoMap[occKey] = true;
+      }
+    }
+  });
+
+  return autoMap;
 }
 
 export function getPacTransferTotals(transactions = [], accounts = [], options = {}) {
@@ -116,6 +211,77 @@ export function getPacTransferTotals(transactions = [], accounts = [], options =
   return { netTransfers, count, pacAccountsCount: pacAccounts.length };
 }
 
+export function computePacAccountContributions(
+  account,
+  transactions = [],
+  accounts = [],
+  appParams = null,
+  asOfMonthKey = null
+) {
+  if (!account) {
+    return { amount: 0, source: "none", transfersCount: 0 };
+  }
+
+  const transferInfo = getPacTransferTotals(transactions, accounts, { account });
+  if (transferInfo.count > 0) {
+    return {
+      amount: transferInfo.netTransfers,
+      source: "storico_trasferimenti",
+      transfersCount: transferInfo.count,
+    };
+  }
+
+  const declaredBase =
+    account.capitaleBase !== undefined &&
+    account.capitaleBase !== null &&
+    account.capitaleBase !== ""
+      ? Number(account.capitaleBase)
+      : null;
+
+  const startMonth =
+    monthKeyFromIso(account.dataInizioPac) ||
+    monthKeyFromIso(account.decorrenza) ||
+    monthKeyFromIso(appParams?.risparmio?.pacMensileTotale?.decorrenza);
+
+  const targetMonth = asOfMonthKey || getCurrentMonthKey();
+
+  if (startMonth && targetMonth && startMonth <= targetMonth && appParams) {
+    const months = generateMonthRange(startMonth, targetMonth);
+    if (months.length > 0) {
+      let sum = 0;
+      let hasAny = false;
+      for (const m of months) {
+        const amt = getPacInstrumentMonthlyAmount(account, appParams, m.key);
+        if (amt !== null && Number.isFinite(amt)) {
+          sum = round2(sum + amt);
+          hasAny = true;
+        }
+      }
+      if (hasAny) {
+        return {
+          amount: sum,
+          source: "parametri_decorrenza",
+          transfersCount: 0,
+        };
+      }
+    }
+  }
+
+  if (declaredBase !== null && Number.isFinite(declaredBase)) {
+    return {
+      amount: round2(declaredBase),
+      source: "base_dichiarata",
+      transfersCount: 0,
+    };
+  }
+
+  return {
+    amount: round2(Number(account.capitaleIniziale || 0)),
+    source: "iniziale",
+    transfersCount: 0,
+  };
+}
+
 export function resolveMonthExtras(extraItems, monthKey, executedMap = {}, isCurrentMonth = false) {
   const [yStr, mStr] = String(monthKey).split("-");
   const yearNum = Number(yStr);
@@ -153,8 +319,13 @@ export function resolveMonthExtras(extraItems, monthKey, executedMap = {}, isCur
         ? `${yearNum}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
         : it.data || "";
 
-    const execKey = `extra_${it.id || it.nome}_${monthKey}`;
-    const eseguito = Boolean(executedMap[execKey] || (!it.ricorrenzaAnnuale && it.eseguito));
+    const execKey = getExtraOccurrenceKey(it, monthKey);
+    const legacyKey = `extra_${it.id || it.nome}_${monthKey}`;
+    const eseguito = Boolean(
+      executedMap[execKey] ??
+        executedMap[legacyKey] ??
+        (!it.ricorrenzaAnnuale && it.eseguito)
+    );
     const quotaDeposito = Number(it.quotaDeposito || 0);
 
     return {
@@ -187,6 +358,7 @@ export const PROJECTION_MONTHS = getProjectionMonthsList(null);
 export function computePianoProjection(pianoData, latestDepositSnapshot, appParams, options = {}) {
   const {
     pacBaseAmount = null,
+    pacSource = null,
     unifiedTrips = [],
     tripStatuses = DEFAULT_TRIP_STATUSES,
   } = options;
@@ -203,6 +375,7 @@ export function computePianoProjection(pianoData, latestDepositSnapshot, appPara
       goalReached: null,
       endMonthLabel: "da definire",
       startMonthKey: getCurrentMonthKey(),
+      consistencyCheck: null,
       missingParams: true,
     };
   }
@@ -211,7 +384,12 @@ export function computePianoProjection(pianoData, latestDepositSnapshot, appPara
   const startMonth = currentMonthKey;
   const months = generateMonthRange(startMonth, endMonth);
   const overrides = pianoData?.proiezioneOverrides || {};
-  const executedMap = pianoData?.vociEseguite || {};
+  const rawExecuted = pianoData?.vociEseguite || {};
+  const autoExecuted = !pianoData?.vociEseguiteAutoSeeded
+    ? computeAutoExecutedMap(appParams, latestDepositSnapshot, currentMonthKey)
+    : {};
+  const executedMap = { ...autoExecuted, ...rawExecuted };
+
   const extraItems = Array.isArray(appParams.stipendio?.mensilitaExtra)
     ? appParams.stipendio.mensilitaExtra
     : [];
@@ -226,14 +404,15 @@ export function computePianoProjection(pianoData, latestDepositSnapshot, appPara
 
   const rawEtfInit = appParams.risparmio?.etfVersatiIniziali?.valore;
   const hasParamEtf = hasParamValue(rawEtfInit);
-  const hasHistoricalPac = pacBaseAmount !== null && pacBaseAmount !== undefined && Number.isFinite(Number(pacBaseAmount));
+  const hasHistoricalPac =
+    pacBaseAmount !== null && pacBaseAmount !== undefined && Number.isFinite(Number(pacBaseAmount));
 
   let prevEtf = hasHistoricalPac
     ? round2(Number(pacBaseAmount))
     : hasParamEtf
     ? round2(Number(rawEtfInit))
     : null;
-  const etfSource = hasHistoricalPac ? "storico_pac" : hasParamEtf ? "parametro" : "none";
+  const etfSource = hasHistoricalPac ? pacSource || "storico_pac" : hasParamEtf ? "parametro" : "none";
 
   let prevSaldo = initialDeposit;
 
@@ -307,6 +486,35 @@ export function computePianoProjection(pianoData, latestDepositSnapshot, appPara
     };
   });
 
+  const currentRow = rows.find((r) => r.isCurrentMonth) || rows[0] || null;
+  let consistencyCheck = null;
+  if (currentRow && currentRow.saldoDeposito !== null) {
+    const futureDepositInflows = round2(
+      (currentRow.versamento || 0) + (currentRow.extra || 0)
+    );
+    const maxExpectedCurrent = round2(
+      initialDeposit + futureDepositInflows + (currentRow.interessi || 0)
+    );
+    if (currentRow.saldoDeposito > maxExpectedCurrent + 0.01) {
+      const suspicious = [];
+      if (currentRow.versamentoPrevisto && !currentRow.versamentoEseguito) {
+        suspicious.push(`Versamento deposito (${formatEuro(currentRow.versamentoPrevisto)}) non spuntato`);
+      }
+      currentRow.extraDetails
+        .filter((ex) => ex.applicato && ex.quotaDeposito > 0)
+        .forEach((ex) => {
+          suspicious.push(`${ex.nome} (${formatEuro(ex.quotaDeposito)}) non spuntata`);
+        });
+      consistencyCheck = {
+        monthLabel: currentRow.label,
+        projectedDeposit: currentRow.saldoDeposito,
+        realBalance: initialDeposit,
+        futureInflows: futureDepositInflows,
+        suspicious,
+      };
+    }
+  }
+
   const lastRow = rows.length > 0 ? rows[rows.length - 1] : null;
   const finalDeposit = lastRow ? lastRow.saldoDeposito : null;
   const finalEtf = lastRow ? lastRow.etfCumulato : null;
@@ -333,6 +541,7 @@ export function computePianoProjection(pianoData, latestDepositSnapshot, appPara
     goalReached,
     startMonthKey: startMonth,
     endMonthLabel: lastRow ? lastRow.label : "da definire",
+    consistencyCheck,
     missingParams: false,
   };
 }

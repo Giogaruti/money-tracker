@@ -1,13 +1,15 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { userQuery, userCheckinDocId } from "../utils/userScope";
+import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import {
   collection,
   onSnapshot,
   doc,
+  getDoc,
   setDoc,
   addDoc,
   updateDoc,
+  deleteDoc,
   Timestamp,
 } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
@@ -70,6 +72,12 @@ function getWeekKeyForIso(iso) {
   return getWeekBounds(parseIsoDate(iso)).startIso;
 }
 
+function getFridayIsoForWeek(weekStartIso) {
+  const d = parseIsoDate(weekStartIso);
+  d.setDate(d.getDate() + 4);
+  return toIsoDate(d);
+}
+
 function generateFridays(startIso, endIso) {
   const list = [];
   const curr = parseIsoDate(startIso);
@@ -117,6 +125,7 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
   });
 
   const formRef = useRef(null);
+  const migrationRanRef = useRef(false);
   const auth = getAuth();
   const user = auth.currentUser;
 
@@ -129,9 +138,9 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
       const map = {};
       snap.docs.forEach((d) => {
         const data = d.data();
-        const rawKey = data.data || d.id;
-        const isoMatch = String(rawKey).match(/\d{4}-\d{2}-\d{2}/);
-        const key = isoMatch ? isoMatch[0] : rawKey;
+        const rawDate = data.data || d.id;
+        const isoMatch = String(rawDate).match(/\d{4}-\d{2}-\d{2}/);
+        const key = isoMatch ? isoMatch[0] : rawDate;
         map[key] = { id: d.id, ...data, data: key };
       });
       setSavedCheckins(map);
@@ -146,6 +155,83 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
       unsubAccounts();
     };
   }, [user]);
+
+  // Migrazione idempotente con backup: sposta l'eventuale check-in del venerdì della settimana corrente sulla data reale di oggi
+  useEffect(() => {
+    if (!user || migrationRanRef.current) return;
+    const keys = Object.keys(savedCheckins);
+    if (keys.length === 0) return;
+
+    const fridayIso = getFridayIsoForWeek(currentWeek.startIso);
+    const fridayEntry = savedCheckins[fridayIso];
+    const todayEntry = savedCheckins[todayIso];
+
+    if (!fridayEntry || todayIso === fridayIso || todayEntry) {
+      return;
+    }
+
+    migrationRanRef.current = true;
+    (async () => {
+      try {
+        const markerRef = userConfigDoc(db, "settings", user.uid, "checkin_date_migration_v21_done");
+        const markerSnap = await getDoc(markerRef);
+        if (markerSnap.exists() && markerSnap.data()?.completed) return;
+
+        const now = Timestamp.now();
+        const author = getAuthorName(user);
+        const backupRef = userConfigDoc(db, "settings", user.uid, "checkin_backup_v21");
+        await setDoc(
+          backupRef,
+          {
+            backedUpAt: now,
+            creato_da: user.uid,
+            autore_nome: author,
+            sourceFridayIso: fridayIso,
+            targetTodayIso: todayIso,
+            migratedDoc: { ...fridayEntry },
+          },
+          { merge: true }
+        );
+
+        const { id: _oldId, ...rest } = fridayEntry;
+        const targetDocId = userCheckinDocId(user.uid, todayIso);
+        await setDoc(
+          doc(db, "checkins", targetDocId),
+          {
+            ...rest,
+            data: todayIso,
+            userId: user.uid,
+            creato_da: user.uid,
+            autore_nome: rest.autore_nome || author,
+            migratedFromFriday: fridayIso,
+            updatedAt: now,
+          },
+          { merge: true }
+        );
+
+        if (fridayEntry.id && fridayEntry.id !== targetDocId) {
+          await deleteDoc(doc(db, "checkins", fridayEntry.id));
+        }
+
+        await setDoc(
+          markerRef,
+          {
+            completed: true,
+            from: fridayIso,
+            to: todayIso,
+            creato_da: user.uid,
+            autore_nome: author,
+            completedAt: now,
+          },
+          { merge: true }
+        );
+
+        toast.info(`Check-in migrato dal ${fridayIso} alla data reale ${todayIso} (backup salvato).`);
+      } catch (err) {
+        console.error("Errore migrazione data check-in:", err);
+      }
+    })();
+  }, [user, savedCheckins, currentWeek.startIso, todayIso]);
 
   const computeWeeklyMovements = (refIso) => {
     if (!refIso) return { count: 0, total: 0, startLabel: "", endLabel: "" };
@@ -327,7 +413,7 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
     try {
       const now = Timestamp.now();
       const author = getAuthorName(user);
-      const docId = form.data;
+      const realDateIso = form.data;
 
       const parseOptNum = (val) => {
         if (val === "" || val === null || val === undefined) return null;
@@ -341,10 +427,10 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
       const movNum = parseInt(form.movimentiNumero, 10);
       const movTot = parseOptNum(form.movimentiTotale);
 
-      const budgetSnap = computeMonthlyBudgetSummary(docId);
+      const budgetSnap = computeMonthlyBudgetSummary(realDateIso);
 
       const payload = {
-        data: docId,
+        data: realDateIso,
         speseSettimana: (form.speseSettimana || "").trim(),
         novitaPiani: (form.novitaPiani || "").trim(),
         note: (form.note || "").trim(),
@@ -356,14 +442,14 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
         spesoMeseSnapshot: budgetSnap.spent,
         budgetMeseSnapshot: budgetSnap.budget,
         spesoMeseTesto: budgetSnap.text,
-        userId: savedCheckins[docId]?.userId || user.uid,
+        userId: savedCheckins[realDateIso]?.userId || user.uid,
         creato_da: user.uid,
         autore_nome: author,
-        createdAt: savedCheckins[docId]?.createdAt || now,
+        createdAt: savedCheckins[realDateIso]?.createdAt || now,
         updatedAt: now,
       };
 
-      await setDoc(doc(db, "checkins", userCheckinDocId(user.uid, docId)), payload, { merge: true });
+      await setDoc(doc(db, "checkins", userCheckinDocId(user.uid, realDateIso)), payload, { merge: true });
 
       const updatedAccounts = [];
       if (saldoBbvaNum !== null) {
@@ -372,7 +458,7 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
           "BBVA",
           "Conto Corrente",
           saldoBbvaNum,
-          docId,
+          realDateIso,
           author,
           now
         );
@@ -387,7 +473,7 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
           "Deposito Revolut",
           "Conto Deposito",
           saldoDepRevNum,
-          docId,
+          realDateIso,
           author,
           now
         );
@@ -402,21 +488,21 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
           "Revolut",
           "Conto Corrente",
           saldoContoRevNum,
-          docId,
+          realDateIso,
           author,
           now
         );
         updatedAccounts.push(name);
       }
 
-      const formattedDate = parseIsoDate(docId).toLocaleDateString("it-IT");
+      const formattedDate = parseIsoDate(realDateIso).toLocaleDateString("it-IT");
       const msg =
         updatedAccounts.length > 0
           ? `Check-in del ${formattedDate} salvato. Aggiornati i saldi in Conti: ${updatedAccounts.join(", ")}.`
           : `Check-in del ${formattedDate} salvato con successo.`;
 
       setSaveConfirmation(msg);
-      setExpandedDate(docId);
+      setExpandedDate(realDateIso);
       toast.success(msg);
     } catch (err) {
       console.error("Errore salvataggio check-in:", err);
@@ -450,8 +536,9 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
       .sort((a, b) => b.localeCompare(a))
       .map((iso) => {
         const entry = savedCheckins[iso] || null;
+        const entryDateIso = entry?.data || iso;
         const isToday = iso === todayIso;
-        const isInCurrentWeek = getWeekKeyForIso(iso) === currentWeek.startIso;
+        const isInCurrentWeek = getWeekKeyForIso(entryDateIso) === currentWeek.startIso;
         const isFuture = iso > todayIso;
         return {
           iso,

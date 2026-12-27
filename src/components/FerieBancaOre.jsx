@@ -41,9 +41,9 @@ export default function FerieBancaOre({ bancaOreDoc, records = [] }) {
   );
 
   // Form Ancora
-  const [ancoraOre, setAncoraOre] = useState(String(state.ancora.ore));
-  const [ancoraData, setAncoraData] = useState(state.ancora.data);
-  const [ancoraLotto, setAncoraLotto] = useState(String(state.ancora.lottoAnno));
+  const [ancoraOre, setAncoraOre] = useState(state.ancora?.ore != null ? String(state.ancora.ore) : "");
+const [ancoraData, setAncoraData] = useState(state.ancora?.data ?? "");
+const [ancoraLotto, setAncoraLotto] = useState(state.ancora?.lottoAnno != null ? String(state.ancora.lottoAnno) : "");
   const [ordineScalo, setOrdineScalo] = useState(state.ordineScalo);
   const [savingAnchor, setSavingAnchor] = useState(false);
 

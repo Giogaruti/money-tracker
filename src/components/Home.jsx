@@ -207,11 +207,23 @@ export default function Home({
   }, [ideas, ideaStatuses]);
 
   const viaggiSummary = useMemo(() => {
-    const upcoming = unifiedTrips.filter((t) => isTripShownInActiveList(t, tripStatuses));
-    const sorted = [...upcoming].sort((a, b) =>
-      String(a.meseProiezione || "9999-99").localeCompare(String(b.meseProiezione || "9999-99"))
-    );
-    return { count: upcoming.length, nextTrip: sorted[0] || null };
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const activeTrips = unifiedTrips.filter((t) => isTripShownInActiveList(t, tripStatuses));
+    const getTripDateKey = (t) => {
+      const start = String(t?.dataInizio || "").trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(start)) return start;
+      const month = String(t?.meseProiezione || "").trim();
+      if (/^\d{4}-\d{2}$/.test(month)) return `${month}-01`;
+      return "";
+    };
+    const futureActive = activeTrips
+      .map((t) => ({ trip: t, dateKey: getTripDateKey(t) }))
+      .filter(({ dateKey }) => dateKey && dateKey >= todayIso)
+      .sort((a, b) => a.dateKey.localeCompare(b.dateKey));
+    return {
+      count: activeTrips.length,
+      nextTrip: futureActive[0]?.trip || null,
+    };
   }, [unifiedTrips, tripStatuses]);
 
   const palestraSummary = useMemo(() => {
@@ -355,3 +367,4 @@ export default function Home({
     </div>
   );
 }
+

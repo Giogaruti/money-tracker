@@ -1,12 +1,10 @@
 
 import React, { useState, useEffect, useMemo } from "react";
-import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
+import { userQuery, userConfigDoc } from "../utils/userScope";
 import { db } from "../firebase/config";
 import {
   doc,
   setDoc,
-  collection,
-  query,
   onSnapshot,
   Timestamp,
 } from "firebase/firestore";
@@ -59,29 +57,12 @@ import {
   getLinkedRefundsMap,
   getNetExpenseAmount,
 } from "../utils/financeUtils";
-import { getSogliaSemaforo } from "../utils/appParamsUtils";
+import { getSogliaSemaforo, generateMonthRange } from "../utils/appParamsUtils";
 import { areDescriptionsSimilar } from "../utils/duplicateUtils";
 import LastUpdatedBar from "./LastUpdatedBar";
 
-const BUDGET_MONTHS = [
-  { key: "2026-08", year: 2026, monthIdx: 7, label: "Agosto 2026", historical: true },
-  { key: "2026-09", year: 2026, monthIdx: 8, label: "Settembre 2026", historical: true },
-  { key: "2026-10", year: 2026, monthIdx: 9, label: "Ottobre 2026", historical: false },
-  { key: "2026-11", year: 2026, monthIdx: 10, label: "Novembre 2026", historical: false },
-  { key: "2026-12", year: 2026, monthIdx: 11, label: "Dicembre 2026", historical: false },
-  { key: "2027-01", year: 2027, monthIdx: 0, label: "Gennaio 2027", historical: false },
-  { key: "2027-02", year: 2027, monthIdx: 1, label: "Febbraio 2027", historical: false },
-  { key: "2027-03", year: 2027, monthIdx: 2, label: "Marzo 2027", historical: false },
-  { key: "2027-04", year: 2027, monthIdx: 3, label: "Aprile 2027", historical: false },
-  { key: "2027-05", year: 2027, monthIdx: 4, label: "Maggio 2027", historical: false },
-  { key: "2027-06", year: 2027, monthIdx: 5, label: "Giugno 2027", historical: false },
-  { key: "2027-07", year: 2027, monthIdx: 6, label: "Luglio 2027", historical: false },
-  { key: "2027-08", year: 2027, monthIdx: 7, label: "Agosto 2027", historical: false },
-  { key: "2027-09", year: 2027, monthIdx: 8, label: "Settembre 2027", historical: false },
-  { key: "2027-10", year: 2027, monthIdx: 9, label: "Ottobre 2027", historical: false },
-  { key: "2027-11", year: 2027, monthIdx: 10, label: "Novembre 2027", historical: false },
-  { key: "2027-12", year: 2027, monthIdx: 11, label: "Dicembre 2027", historical: false },
-];
+const FIRST_BUDGET_MONTH_KEY = "2026-08";
+const HISTORICAL_MONTH_KEYS = new Set(["2026-08", "2026-09"]);
 
 function createInitialBudgetDoc() {
   return {
@@ -206,11 +187,21 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
     [transactions]
   );
 
-  // Righe da agosto 2026 a dicembre 2027: fonte unica di verità `computeMonthlyBudgetStatus`
+  // Intervallo dinamico dei mesi (nessun elenco di nomi di mesi scritto nel codice)
+  const budgetMonthsRange = useMemo(() => {
+    const endDate = new Date(currentYear, currentMonthIdx + 12, 1);
+    const endKey = `${endDate.getFullYear()}-${String(endDate.getMonth() + 1).padStart(2, "0")}`;
+    return generateMonthRange(FIRST_BUDGET_MONTH_KEY, endKey).map((m) => ({
+      ...m,
+      historical: HISTORICAL_MONTH_KEYS.has(m.key),
+    }));
+  }, [currentYear, currentMonthIdx]);
+
+  // Righe storiche e future: etichetta mese calcolata con `formatPeriodMonthLabel(status.period.endDate)`
   const monthRows = useMemo(() => {
     const overrides = budgetDoc?.overrides || {};
 
-    return BUDGET_MONTHS.map((m) => {
+    return budgetMonthsRange.map((m) => {
       const status = computeMonthlyBudgetStatus(
         transactions,
         settings,
@@ -220,6 +211,9 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
       );
       const monthBudgetVal = status.budget;
       const autoSpent = status.spent;
+      const periodLabel = status.period?.endDate
+        ? formatPeriodMonthLabel(status.period.endDate)
+        : m.label;
 
       const ov = overrides[m.key] || {};
       const hasManual =
@@ -234,6 +228,7 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
 
       return {
         ...m,
+        label: periodLabel,
         budget: monthBudgetVal,
         period: status.period,
         autoSpent,
@@ -249,7 +244,12 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
         isCurrent: m.key === currentMonthKey,
       };
     });
-  }, [transactions, budgetDoc, settings, appParams, currentMonthKey]);
+  }, [budgetMonthsRange, transactions, budgetDoc, settings, appParams, currentMonthKey]);
+
+  const tableRangeLabel = useMemo(() => {
+    if (monthRows.length === 0) return "";
+    return `${monthRows[0].label} – ${monthRows[monthRows.length - 1].label}`;
+  }, [monthRows]);
 
   // Blocco PROSPETTIVA per il mese in corso (fonte unica `computeMonthlyBudgetStatus`)
   const prospettiva = useMemo(() => {
@@ -554,7 +554,7 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
             Budget Mensile
           </h2>
           <p className="text-slate-500 text-xs font-medium mt-1">
-            Prospettiva del mese in corso, storico agosto 2026 – dicembre 2027 e buste extra (collegato alle Impostazioni).
+            Prospettiva del mese in corso, storico {tableRangeLabel} e buste extra (collegato alle Impostazioni).
           </p>
           <LastUpdatedBar items={[...transactions, budgetDoc, appParams]} />
         </div>
@@ -666,7 +666,7 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
       <Card className="border-none shadow-xl rounded-[2.5rem] bg-white overflow-hidden">
         <CardHeader className="pb-3">
           <CardTitle className="text-lg font-black text-slate-900">
-            Andamento Budget (agosto 2026 – dicembre 2027)
+            Andamento Budget ({tableRangeLabel})
           </CardTitle>
           <p className="text-xs text-slate-500 font-medium">
             Il budget di ciascun mese rispetta le decorrenze impostate in Impostazioni.

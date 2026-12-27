@@ -96,7 +96,7 @@ export const DEFAULT_TRIP_STATUSES = [
     color: "#065f46",
     badgeClass: "bc-trip-fatto",
     countInFutureTotals: false,
-    showInActiveList: true,
+    showInActiveList: false,
     isClosingState: true,
     isCancelled: false,
     order: 7,
@@ -107,7 +107,7 @@ export const DEFAULT_TRIP_STATUSES = [
     color: "#065f46",
     badgeClass: "bc-trip-fatto",
     countInFutureTotals: false,
-    showInActiveList: true,
+    showInActiveList: false,
     isClosingState: true,
     isCancelled: false,
     order: 8,
@@ -118,7 +118,7 @@ export const DEFAULT_TRIP_STATUSES = [
     color: "#047857",
     badgeClass: "bg-emerald-700 text-white",
     countInFutureTotals: false,
-    showInActiveList: true,
+    showInActiveList: false,
     isClosingState: true,
     isCancelled: false,
     order: 9,
@@ -163,17 +163,22 @@ export function normalizeTripStatuses(rawStatuses) {
       ];
 
   return [...merged]
-    .map((s, idx) => ({
-      id: s.id || `st_${idx}`,
-      label: String(s.label || "").trim() || `Stato ${idx + 1}`,
-      color: s.color || "#475569",
-      badgeClass: s.badgeClass || "",
-      countInFutureTotals: Boolean(s.countInFutureTotals),
-      showInActiveList: s.showInActiveList !== false,
-      isClosingState: Boolean(s.isClosingState),
-      isCancelled: Boolean(s.isCancelled),
-      order: typeof s.order === "number" ? s.order : idx,
-    }))
+    .map((s, idx) => {
+      const isClosingState = Boolean(s?.isClosingState);
+      const isCancelled = Boolean(s?.isCancelled);
+      const isClosingOrCancelled = isClosingState || isCancelled;
+      return {
+        id: s.id || `st_${idx}`,
+        label: String(s.label || "").trim() || `Stato ${idx + 1}`,
+        color: s.color || "#475569",
+        badgeClass: s.badgeClass || "",
+        countInFutureTotals: isClosingOrCancelled ? false : Boolean(s.countInFutureTotals),
+        showInActiveList: isClosingOrCancelled ? false : s.showInActiveList !== false,
+        isClosingState,
+        isCancelled,
+        order: typeof s.order === "number" ? s.order : idx,
+      };
+    })
     .sort((a, b) => a.order - b.order);
 }
 
@@ -427,4 +432,60 @@ export function sumFutureTripsDeposit(trips = [], statuses = DEFAULT_TRIP_STATUS
         return sum + Math.max(0, est - acc);
       }, 0)
   );
+}
+
+
+export async function backupAndRepairClosingStatuses(db, user, currentStatuses = DEFAULT_TRIP_STATUSES) {
+  if (!user?.uid) return { backedUp: 0, fixedCount: 0, items: normalizeTripStatuses(currentStatuses) };
+  const ref = userConfigDoc(db, "settings", user.uid, "trip_statuses");
+  const snap = await getDoc(ref);
+  const existingItems = snap.exists() && Array.isArray(snap.data()?.items)
+    ? snap.data().items
+    : currentStatuses;
+
+  const now = Timestamp.now();
+  const author = getAuthorName(user);
+
+  await setDoc(
+    userConfigDoc(db, "settings", user.uid, "trips_backup_25"),
+    {
+      backedUpAt: now,
+      creato_da: user.uid,
+      autore_nome: author,
+      items: existingItems,
+    },
+    { merge: true }
+  );
+
+  let fixedCount = 0;
+  const repaired = normalizeTripStatuses(
+    (existingItems || []).map((st, idx) => {
+      const isClosingOrCancelled = Boolean(st?.isClosingState) || Boolean(st?.isCancelled);
+      if (isClosingOrCancelled && (st?.showInActiveList !== false || st?.countInFutureTotals !== false)) {
+        fixedCount++;
+      }
+      return {
+        ...st,
+        order: typeof st?.order === "number" ? st.order : idx,
+        showInActiveList: isClosingOrCancelled ? false : st?.showInActiveList !== false,
+        countInFutureTotals: isClosingOrCancelled ? false : Boolean(st?.countInFutureTotals),
+      };
+    })
+  );
+
+  if (fixedCount > 0 || !snap.exists()) {
+    await setDoc(
+      ref,
+      {
+        items: repaired,
+        schemaVersion: 25,
+        creato_da: user.uid,
+        autore_nome: author,
+        updatedAt: now,
+      },
+      { merge: true }
+    );
+  }
+
+  return { backedUp: existingItems.length, fixedCount, items: repaired };
 }
