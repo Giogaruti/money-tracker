@@ -211,9 +211,8 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
       );
       const monthBudgetVal = status.budget;
       const autoSpent = status.spent;
-      const periodLabel = status.period?.endDate
-        ? formatPeriodMonthLabel(status.period.endDate)
-        : m.label;
+      const periodEndDate = status.period?.endDate || new Date(m.year, m.monthIdx + 1, 0);
+      const periodLabel = formatPeriodMonthLabel(periodEndDate) || m.label;
 
       const ov = overrides[m.key] || {};
       const hasManual =
@@ -908,3 +907,4 @@ function MetricBox({ label, value, sub, accent = "text-white" }) {
     </div>
   );
 }
+

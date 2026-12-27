@@ -580,6 +580,23 @@ export async function loadOrMigrateAppParams(db, user) {
           decorrenza: "2026-10-01",
           nota: "Migrato una volta da settings.monthlyBudget",
         };
+        const migNow = Timestamp.now();
+        const migAuthor = getAuthorName(user);
+        await setDoc(
+          userConfigDoc(db, "settings", user.uid, "shared_backup_monthlyBudget"),
+          {
+            backedUpAt: migNow,
+            monthlyBudget: Number(sd.monthlyBudget),
+            creato_da: user.uid,
+            autore_nome: migAuthor,
+          },
+          { merge: true }
+        );
+        await setDoc(
+          userConfigDoc(db, "settings", user.uid, "shared"),
+          { monthlyBudget: deleteField(), creato_da: user.uid, autore_nome: migAuthor, updatedAt: migNow },
+          { merge: true }
+        );
       }
     }
 
@@ -966,4 +983,5 @@ export function formatAppParamsPlainText(rawParams) {
 
   return lines.join("\n");
 }
+
 

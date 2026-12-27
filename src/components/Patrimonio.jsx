@@ -309,9 +309,9 @@ export default function Patrimonio({ transactions = [], appParams = null }) {
 
   const getPacSourceLabel = (source) => {
     if (source === 'storico_trasferimenti') return 'storico trasferimenti';
-    if (source === 'parametri_decorrenza') return 'parametri & decorrenza';
+    if (source === 'parametri_decorrenza') return 'calcolato da decorrenza';
     if (source === 'base_dichiarata') return 'base dichiarata';
-    return 'iniziale';
+    return 'da parametri';
   };
 
   return (
@@ -772,3 +772,4 @@ export default function Patrimonio({ transactions = [], appParams = null }) {
     </div>
   );
 }
+

@@ -1026,7 +1026,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
                             )}
                           </div>
 
-                          {ex.fatto && !ex.senzaSerie && (
+                          {!ex.senzaSerie && (
                             <div className="space-y-2">
                               {(ex.serie || []).map((s, sIdx) => (
                                 <div
@@ -1221,3 +1221,4 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
     </div>
   );
 }
+
