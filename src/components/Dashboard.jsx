@@ -1,3 +1,4 @@
+
 import React, { useMemo, useState, useEffect } from "react";
 import { userQuery } from "../utils/userScope";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,7 +37,9 @@ import { SectionIcon } from "./BrandIcons";
 import { getSectionName } from "../utils/sectionsConfig";
 import {
   formatCurrency,
+  formatPeriodMonthLabel,
   computeMonthlyBudgetStatus,
+  getBudgetMonthForDate,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
@@ -51,50 +54,36 @@ export default function Dashboard({ transactions, settings, appParams = null, br
   const showExtraWidgets = Boolean(settings?.showExtraWidgets);
 
   const oggi = new Date();
-  const currentMonthKey = `${oggi.getMonth()}-${oggi.getFullYear()}`;
-  const [selectedMonth, setSelectedMonth] = useState(currentMonthKey);
+  const activeTodayPeriod = useMemo(
+    () => getBudgetMonthForDate(oggi, transactions, appParams),
+    [transactions, appParams]
+  );
+  const currentPeriodKey = activeTodayPeriod.monthKey;
+  const [selectedMonth, setSelectedMonth] = useState(currentPeriodKey);
 
-  const [selectedMonthIdx, selectedYear] = selectedMonth.split("-").map(Number);
-  const isCurrentCalendarMonth = selectedMonth === currentMonthKey;
+  useEffect(() => {
+    setSelectedMonth((prev) => {
+      if (!prev) return currentPeriodKey;
+      const [py, pm] = prev.split("-").map(Number);
+      const prevPeriod = getBudgetMonthForDate(
+        new Date(py, (pm || 1) - 1, 15),
+        transactions,
+        appParams
+      );
+      if (prevPeriod.monthKey === activeTodayPeriod.monthKey && prev !== currentPeriodKey) {
+        return currentPeriodKey;
+      }
+      return prev;
+    });
+  }, [currentPeriodKey, activeTodayPeriod.monthKey, transactions, appParams]);
 
-  const selectedMonthDate = new Date(selectedYear, selectedMonthIdx, 1);
-  const selectedMonthLabel = selectedMonthDate.toLocaleDateString("it-IT", {
-    month: "long",
-    year: "numeric",
-  });
-  const selectedMonthShort = selectedMonthDate.toLocaleDateString("it-IT", {
-    month: "short",
-  });
-
-  const ultimoGiornoMese = new Date(selectedYear, selectedMonthIdx + 1, 0).getDate();
+  const [selectedYear, selectedMonthNum] = (selectedMonth || currentPeriodKey).split("-").map(Number);
+  const selectedMonthIdx = (selectedMonthNum || 1) - 1;
+  const isCurrentPeriod = selectedMonth === currentPeriodKey;
 
   const refundsMap = useMemo(() => getLinkedRefundsMap(transactions), [transactions]);
 
-  const availableMonths = useMemo(() => {
-    const map = new Map();
-    map.set(currentMonthKey, {
-      id: currentMonthKey,
-      label: oggi.toLocaleDateString("it-IT", { month: "long", year: "numeric" }),
-      timestamp: new Date(oggi.getFullYear(), oggi.getMonth(), 1).getTime(),
-    });
-
-    transactions.forEach((t) => {
-      const d = getTransactionDate(t);
-      if (Number.isNaN(d.getTime()) || d.getTime() === 0) return;
-      const id = `${d.getMonth()}-${d.getFullYear()}`;
-      if (!map.has(id)) {
-        map.set(id, {
-          id,
-          label: d.toLocaleDateString("it-IT", { month: "long", year: "numeric" }),
-          timestamp: new Date(d.getFullYear(), d.getMonth(), 1).getTime(),
-        });
-      }
-    });
-
-    return Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp);
-  }, [transactions, currentMonthKey]);
-
-  // Unica funzione condivisa per il budget (identica alla Home!)
+  // Unica funzione condivisa per il budget (identica a Home e Budget)
   const budgetStatus = useMemo(
     () =>
       computeMonthlyBudgetStatus(
@@ -106,6 +95,40 @@ export default function Dashboard({ transactions, settings, appParams = null, br
       ),
     [transactions, settings, appParams, selectedYear, selectedMonthIdx]
   );
+
+  const periodObj = budgetStatus.period;
+  const selectedMonthLabel = periodObj?.endDate
+    ? formatPeriodMonthLabel(periodObj.endDate)
+    : periodObj?.periodMonthLabel || "";
+  const selectedMonthShort = periodObj?.endDate
+    ? formatPeriodMonthLabel(periodObj.endDate, { short: true })
+    : periodObj?.periodMonthShort || "";
+  const ultimoGiornoMese = periodObj?.totalDays || 30;
+
+  const availableMonths = useMemo(() => {
+    const map = new Map();
+    const addPeriodOption = (p) => {
+      if (!p?.monthKey || map.has(p.monthKey)) return;
+      const lbl = p.endDate ? formatPeriodMonthLabel(p.endDate) : p.periodMonthLabel;
+      map.set(p.monthKey, {
+        id: p.monthKey,
+        label: `${lbl} (${p.shortRange})`,
+        timestamp: p.endDate?.getTime() || 0,
+      });
+    };
+
+    addPeriodOption(activeTodayPeriod);
+    addPeriodOption(periodObj);
+
+    transactions.forEach((t) => {
+      const d = getTransactionDate(t);
+      if (Number.isNaN(d.getTime()) || d.getTime() === 0) return;
+      const p = getBudgetMonthForDate(d, transactions, appParams);
+      addPeriodOption(p);
+    });
+
+    return Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp);
+  }, [transactions, appParams, activeTodayPeriod, periodObj]);
 
   const monthlyBudget = budgetStatus.budget;
   const budgetExpensesMonth = budgetStatus.spent;
@@ -129,13 +152,16 @@ export default function Dashboard({ transactions, settings, appParams = null, br
     [settings]
   );
 
-  const monthRealTransactions = useMemo(() => {
+  const periodRealTransactions = useMemo(() => {
+    if (!periodObj) return [];
+    const startMs = periodObj.startDate.getTime();
+    const endMs = periodObj.endDate.getTime();
     return transactions.filter((t) => {
       if (isInternalTransfer(t)) return false;
-      const d = getTransactionDate(t);
-      return d.getMonth() === selectedMonthIdx && d.getFullYear() === selectedYear;
+      const ms = getTransactionDate(t).getTime();
+      return ms >= startMs && ms <= endMs;
     });
-  }, [transactions, selectedMonthIdx, selectedYear]);
+  }, [transactions, periodObj]);
 
   const {
     monthExpensesTotal,
@@ -143,7 +169,7 @@ export default function Dashboard({ transactions, settings, appParams = null, br
     monthNetBalance,
     expensesDataMonth,
   } = useMemo(() => {
-    const monthExps = monthRealTransactions.filter(
+    const periodExps = periodRealTransactions.filter(
       (t) => getTransactionTipo(t) === "uscita"
     );
 
@@ -151,9 +177,9 @@ export default function Dashboard({ transactions, settings, appParams = null, br
       monthExpensesTotal: budgetStatus.totalMonthExpenses,
       monthIncomesTotal: budgetStatus.monthIncomes,
       monthNetBalance: budgetStatus.monthNetBalance,
-      expensesDataMonth: monthExps,
+      expensesDataMonth: periodExps,
     };
-  }, [monthRealTransactions, budgetStatus]);
+  }, [periodRealTransactions, budgetStatus]);
 
   // Calcolo Ritmo Giornaliero sul periodo stipendio-stipendio
   const dailyPaceInfo = useMemo(() => {
@@ -252,16 +278,19 @@ export default function Dashboard({ transactions, settings, appParams = null, br
       const d = new Date();
       d.setDate(oggi.getDate() - i);
       giorni[
-        d.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" })
+        new Intl.DateTimeFormat("it-IT", {
+          day: "2-digit",
+          month: "2-digit",
+        }).format(d)
       ] = 0;
     }
     transactions.forEach((t) => {
       if (isInternalTransfer(t)) return;
       const d = getTransactionDate(t);
-      const dataStr = d.toLocaleDateString("it-IT", {
+      const dataStr = new Intl.DateTimeFormat("it-IT", {
         day: "2-digit",
         month: "2-digit",
-      });
+      }).format(d);
       if (giorni[dataStr] !== undefined) {
         const tipo = getTransactionTipo(t);
         if (tipo === "uscita") {
@@ -303,12 +332,12 @@ export default function Dashboard({ transactions, settings, appParams = null, br
     const giorniConSpese = new Set(
       expensesDataMonth.map((t) => getTransactionDate(t).toDateString())
     ).size;
-    const giorniTrascorsi = isCurrentCalendarMonth ? oggi.getDate() : ultimoGiornoMese;
+    const giorniTrascorsi = isCurrentPeriod ? oggi.getDate() : ultimoGiornoMese;
     return {
       noSpendDays: Math.max(0, giorniTrascorsi - giorniConSpese),
       frequenza: expensesDataMonth.length,
     };
-  }, [expensesDataMonth, isCurrentCalendarMonth, ultimoGiornoMese]);
+  }, [expensesDataMonth, isCurrentPeriod, ultimoGiornoMese]);
 
   const suggerimenti = useMemo(() => {
     const frequenti = ["cibo", "trasporti"];
@@ -341,8 +370,8 @@ export default function Dashboard({ transactions, settings, appParams = null, br
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 px-1">
         <LastUpdatedBar items={[...transactions, ...subscriptions, settings]} />
         <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-          <SelectTrigger className="w-48 bg-white border border-slate-200 rounded-xl font-bold h-11 shadow-sm capitalize">
-            <SelectValue placeholder="Seleziona Mese" />
+          <SelectTrigger className="w-56 bg-white border border-slate-200 rounded-xl font-bold h-11 shadow-sm capitalize">
+            <SelectValue placeholder="Seleziona Periodo" />
           </SelectTrigger>
           <SelectContent className="rounded-xl border-none shadow-2xl">
             {availableMonths.map((m) => (
@@ -354,7 +383,7 @@ export default function Dashboard({ transactions, settings, appParams = null, br
         </Select>
       </div>
 
-      {/* HEADER: BILANCIO DEL MESE & DISCIPLINA MENSILE */}
+      {/* HEADER: BILANCIO DEL PERIODO & DISCIPLINA MENSILE */}
       <div className="space-y-4">
         <Card className="border-none shadow-2xl bg-slate-900 text-white rounded-[2.5rem] overflow-hidden relative p-6 sm:p-8">
           <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
@@ -377,7 +406,7 @@ export default function Dashboard({ transactions, settings, appParams = null, br
                 </span>
               </div>
               <p className="text-xs text-slate-400 font-medium mt-2">
-                Entrate meno uscite nette del mese (esclusi trasferimenti PAC / deposito)
+                Entrate meno uscite nette del periodo (esclusi trasferimenti PAC / deposito)
               </p>
             </div>
 
@@ -411,7 +440,7 @@ export default function Dashboard({ transactions, settings, appParams = null, br
             <div className="flex flex-wrap justify-between items-end gap-2 mb-3">
               <div>
                 <p className="text-slate-400 text-xs font-black uppercase tracking-wider mb-1">
-                  Disciplina Mensile • {budgetStatus.period?.labelWithStatus || budgetStatus.period?.label}
+                  Disciplina Mensile • {periodObj?.labelWithStatus || periodObj?.label}
                 </p>
                 <p
                   data-testid="soldi-budget-riepilogo"

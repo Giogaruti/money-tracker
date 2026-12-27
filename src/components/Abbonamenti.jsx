@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from '../firebase/config';
@@ -35,6 +36,7 @@ import {
 } from "lucide-react";
 import { getAuthorName } from '../utils/authUser';
 import { formatCurrency,
+  formatPeriodMonthLabel,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
@@ -174,9 +176,8 @@ export default function Abbonamenti({ transactions = [] }) {
   const [selectedMonth, setSelectedMonth] = useState(currentMonthKey);
   const [selectedMonthIdx, selectedYear] = selectedMonth.split('-').map(Number);
 
-  const selectedMonthLabel = new Date(selectedYear, selectedMonthIdx, 1).toLocaleDateString(
-    'it-IT',
-    { month: 'long', year: 'numeric' }
+  const selectedMonthLabel = formatPeriodMonthLabel(
+    new Date(selectedYear, selectedMonthIdx, 1)
   );
 
   // 1. Carica rinnovi ricorrenti da Firestore
@@ -241,7 +242,7 @@ export default function Abbonamenti({ transactions = [] }) {
     const map = new Map();
     map.set(currentMonthKey, {
       id: currentMonthKey,
-      label: oggi.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }),
+      label: formatPeriodMonthLabel(new Date(oggi.getFullYear(), oggi.getMonth(), 1)),
       timestamp: new Date(oggi.getFullYear(), oggi.getMonth(), 1).getTime(),
     });
 
@@ -252,7 +253,7 @@ export default function Abbonamenti({ transactions = [] }) {
       if (!map.has(id)) {
         map.set(id, {
           id,
-          label: d.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }),
+          label: formatPeriodMonthLabel(new Date(d.getFullYear(), d.getMonth(), 1)),
           timestamp: new Date(d.getFullYear(), d.getMonth(), 1).getTime(),
         });
       }
@@ -718,4 +719,3 @@ export default function Abbonamenti({ transactions = [] }) {
     </div>
   );
 }
-

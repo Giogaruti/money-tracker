@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
+import { userQuery, userConfigDoc } from "../utils/userScope";
 import { db } from "../firebase/config";
 import {
   collection,
@@ -9,7 +9,6 @@ import {
   doc,
   setDoc,
   onSnapshot,
-  query,
   Timestamp,
 } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
@@ -28,7 +27,6 @@ import {
 } from "@/components/ui/table";
 import { toast } from "sonner";
 import {
-  Dumbbell,
   Plus,
   Save,
   Trash2,
@@ -53,7 +51,7 @@ import {
   getLatestWorkoutForType,
 } from "../utils/palestraUtils";
 
-function buildLogExercisesFromType(tipoObj, existingWorkout = null) {
+function buildLogExercisesFromType(tipoObj, existingWorkout = null, latestWorkout = null) {
   const schedaExercises = Array.isArray(tipoObj?.esercizi) ? tipoObj.esercizi : [];
   return schedaExercises.map((ex) => {
     const prev = existingWorkout?.esercizi?.find(
@@ -69,16 +67,32 @@ function buildLogExercisesFromType(tipoObj, existingWorkout = null) {
           : `${ex.serie}×${ex.ripetizioni}${ex.recupero ? ` • rec ${ex.recupero}` : ""}`,
         notaScheda: ex.nota || "",
         fatto: Boolean(prev.fatto),
-        serie: Array.isArray(prev.serie) ? prev.serie : [],
+        serie: Array.isArray(prev.serie)
+          ? prev.serie.map((s) => ({
+              reps: s.reps === "" || s.reps === null || s.reps === undefined ? "" : String(s.reps),
+              kg: s.kg === "" || s.kg === null || s.kg === undefined ? "" : String(s.kg),
+            }))
+          : [],
         nota: prev.nota || "",
       };
     }
 
+    const lastEx = latestWorkout?.esercizi?.find(
+      (e) => e.fatto && (e.esercizioId === ex.id || e.nome === ex.nome)
+    );
     const numSets = ex.senzaSerie ? 0 : Math.max(1, Number(ex.serie) || 3);
-    const defaultSerie = Array.from({ length: numSets }, () => ({
+
+    let prefilledSerie = Array.from({ length: numSets }, () => ({
       reps: "",
       kg: "",
     }));
+
+    if (!ex.senzaSerie && Array.isArray(lastEx?.serie) && lastEx.serie.length > 0) {
+      prefilledSerie = lastEx.serie.map((s) => ({
+        reps: s.reps === "" || s.reps === null || s.reps === undefined ? "" : String(s.reps),
+        kg: s.kg === "" || s.kg === null || s.kg === undefined ? "" : String(s.kg),
+      }));
+    }
 
     return {
       esercizioId: ex.id,
@@ -88,9 +102,9 @@ function buildLogExercisesFromType(tipoObj, existingWorkout = null) {
         ? "Senza serie"
         : `${ex.serie}×${ex.ripetizioni}${ex.recupero ? ` • rec ${ex.recupero}` : ""}`,
       notaScheda: ex.nota || "",
-      fatto: false,
-      serie: defaultSerie,
-      nota: "",
+      fatto: Boolean(lastEx),
+      serie: prefilledSerie,
+      nota: lastEx?.nota || "",
     };
   });
 }
@@ -103,11 +117,10 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
   const [workouts, setWorkouts] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  const [subTab, setSubTabState] = useState(initialSubTab || "allenamento"); // 'allenamento' | 'scheda' | 'analisi'
+  const [subTab, setSubTabState] = useState(initialSubTab || "allenamento");
   const [selectedTipoId, setSelectedTipoId] = useState("");
   const [statusBanner, setStatusBanner] = useState("");
 
-  // Form registra / modifica allenamento
   const [isLogOpen, setIsLogOpen] = useState(false);
   const [editingWorkoutId, setEditingWorkoutId] = useState(null);
   const [logDate, setLogDate] = useState(new Date().toISOString().split("T")[0]);
@@ -116,7 +129,6 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
   const [logGeneralNote, setLogGeneralNote] = useState("");
   const [savingLog, setSavingLog] = useState(false);
 
-  // Gestione scheda (nuovo tipo / nuovo esercizio)
   const [newTipoName, setNewTipoName] = useState("");
   const [savingScheda, setSavingScheda] = useState(false);
 
@@ -174,13 +186,11 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
     [tipi, selectedTipoId]
   );
 
-  // Ultimo allenamento del tipo selezionato (per blocco in testa)
   const latestForSelectedTipo = useMemo(
     () => (selectedTipo ? getLatestWorkoutForType(workouts, selectedTipo.id) : null),
     [workouts, selectedTipo]
   );
 
-  // Ultimo allenamento del tipo in compilazione nel form (per riepilogo inline)
   const latestForLogTipo = useMemo(
     () => (logTipoId ? getLatestWorkoutForType(workouts, logTipoId, editingWorkoutId) : null),
     [workouts, logTipoId, editingWorkoutId]
@@ -194,18 +204,18 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
     [workouts]
   );
 
-  // --- APRI FORM REGISTRA / MODIFICA ALLENAMENTO ---
   const openNewWorkoutForm = (tipoId = selectedTipo?.id) => {
     const tObj = tipi.find((t) => t.id === tipoId) || tipi[0];
     if (!tObj) {
       toast.error("Crea prima almeno un tipo di allenamento nella scheda.");
       return;
     }
+    const latest = getLatestWorkoutForType(workouts, tObj.id);
     setEditingWorkoutId(null);
     setLogTipoId(tObj.id);
     setLogDate(new Date().toISOString().split("T")[0]);
-    setLogExercises(buildLogExercisesFromType(tObj, null));
-    setLogGeneralNote("");
+    setLogExercises(buildLogExercisesFromType(tObj, null, latest));
+    setLogGeneralNote(latest?.notaGenerale || "");
     setIsLogOpen(true);
   };
 
@@ -234,7 +244,8 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
     setLogTipoId(newTipoId);
     const tObj = tipi.find((t) => t.id === newTipoId);
     if (tObj) {
-      setLogExercises(buildLogExercisesFromType(tObj, null));
+      const latest = getLatestWorkoutForType(workouts, newTipoId, editingWorkoutId);
+      setLogExercises(buildLogExercisesFromType(tObj, null, latest));
     }
   };
 
@@ -279,7 +290,8 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
         esercizi: cleanedExercises,
         notaGenerale: (logGeneralNote || "").trim(),
         userId: user.uid,
-        creato_da: user.uid, autore_nome: author,
+        creato_da: user.uid,
+        autore_nome: author,
         updatedAt: now,
       };
 
@@ -323,7 +335,6 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
     }
   };
 
-  // --- SALVA SCHEDA SU FIRESTORE ---
   const persistScheda = async (nextTipi, msg = "Scheda aggiornata!") => {
     if (!user) return;
     setSavingScheda(true);
@@ -335,7 +346,8 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
         {
           schemaVersion: 1,
           tipi: nextTipi,
-          creato_da: user.uid, autore_nome: author,
+          creato_da: user.uid,
+          autore_nome: author,
           updatedAt: now,
         },
         { merge: true }
@@ -392,7 +404,6 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
 
   return (
     <div id="palestra-page" data-testid="palestra-page" className="space-y-6 animate-in fade-in duration-500 pb-20">
-      {/* HEADER */}
       <header className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
@@ -441,7 +452,6 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
         </div>
       </header>
 
-      {/* CONFERMA VISIBILE */}
       {statusBanner && (
         <div
           id="palestra-status-banner"
@@ -463,20 +473,13 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
         </div>
       )}
 
-      {/* ================================================================= */}
-      {/* SUB-TAB ANALISI (#/palestra/analisi)                              */}
-      {/* ================================================================= */}
       {subTab === "analisi" ? (
         <PalestraAnalisi
           workouts={workouts}
           onBack={() => setSubTab("allenamento")}
         />
       ) : subTab === "scheda" ? (
-        /* ================================================================= */
-        /* SUB-TAB MODIFICA SCHEDA (TIPI & ESERCIZI DINAMICI)                */
-        /* ================================================================= */
         <div className="space-y-5">
-          {/* AGGIUNGI TIPO DI ALLENAMENTO */}
           <Card className="border-none shadow-xl rounded-[2.5rem] bg-white">
             <CardHeader className="pb-2">
               <CardTitle className="text-base font-black text-slate-900">
@@ -566,7 +569,6 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
             </CardContent>
           </Card>
 
-          {/* EDITOR ESERCIZI DEL TIPO SELEZIONATO */}
           {selectedTipo && (
             <Card className="border-none shadow-xl rounded-[2.5rem] bg-white">
               <CardHeader className="pb-3 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
@@ -761,11 +763,7 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
           )}
         </div>
       ) : (
-        /* ================================================================= */
-        /* VISTA PRINCIPALE (#/palestra): TIPI + ULTIMO + FORM + STORICO     */
-        /* ================================================================= */
         <div className="space-y-5">
-          {/* SELETTORE TIPO DI ALLENAMENTO */}
           <div className="flex flex-wrap gap-2">
             {tipi.map((t) => {
               const active = t.id === selectedTipo?.id;
@@ -786,7 +784,6 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
             })}
           </div>
 
-          {/* STATO VUOTO UNICO E COMPATTO SE NON CI SONO ANCORA ALLENAMENTI */}
           {sortedWorkouts.length === 0 && !isLogOpen && (
             <Card
               id="palestra-empty-state"
@@ -808,7 +805,6 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
             </Card>
           )}
 
-          {/* BLOCCO "ULTIMO GIORNO X" A COLPO D'OCCHIO */}
           {selectedTipo && sortedWorkouts.length > 0 && (
             <Card
               id="palestra-ultimo-allenamento"
@@ -881,7 +877,6 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
             </Card>
           )}
 
-          {/* FORM REGISTRA / MODIFICA ALLENAMENTO */}
           {isLogOpen && (
             <Card
               id="palestra-log-form"
@@ -956,7 +951,6 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
                     </div>
                   </div>
 
-                  {/* ELENCO ESERCIZI DA COMPILARE */}
                   <div className="space-y-3">
                     {logExercises.map((ex, exIdx) => {
                       const prevEx = latestForLogTipo?.esercizi?.find(
@@ -1017,7 +1011,6 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
                             )}
                           </div>
 
-                          {/* RIEPILOGO ULTIMA VOLTA INLINE SOTTO L'ESERCIZIO */}
                           <div className="px-3 py-2 rounded-xl bg-white border border-slate-200/80 text-[11px]">
                             <span className="font-black text-slate-500 uppercase text-[9px] mr-1.5">
                               Ultima volta:
@@ -1033,7 +1026,6 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
                             )}
                           </div>
 
-                          {/* SERIE (RIPETIZIONI E CARICO IN KG) */}
                           {ex.fatto && !ex.senzaSerie && (
                             <div className="space-y-2">
                               {(ex.serie || []).map((s, sIdx) => (
@@ -1166,17 +1158,15 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
             </Card>
           )}
 
-          {/* STORICO ALLENAMENTI SALVATI */}
           {sortedWorkouts.length > 0 && (
-          <Card className="border-none shadow-xl rounded-[2.5rem] bg-white overflow-hidden">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-base font-black text-slate-900">
-                Storico allenamenti ({sortedWorkouts.length})
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2.5">
-              {false ? null : (
-                sortedWorkouts.map((w) => {
+            <Card className="border-none shadow-xl rounded-[2.5rem] bg-white overflow-hidden">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base font-black text-slate-900">
+                  Storico allenamenti ({sortedWorkouts.length})
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2.5">
+                {sortedWorkouts.map((w) => {
                   const doneList = (w.esercizi || []).filter((e) => e.fatto);
                   return (
                     <div
@@ -1222,10 +1212,9 @@ export default function Palestra({ initialSubTab = "allenamento", brand = null }
                       </div>
                     </div>
                   );
-                })
-              )}
-            </CardContent>
-          </Card>
+                })}
+              </CardContent>
+            </Card>
           )}
         </div>
       )}

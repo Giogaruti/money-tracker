@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
+import { userConfigDoc, userQuery } from "../utils/userScope";
 import { db } from "../firebase/config";
-import { doc, setDoc, collection, query, onSnapshot, Timestamp } from "firebase/firestore";
+import { setDoc, onSnapshot, Timestamp } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -23,14 +23,17 @@ import {
   Landmark,
   CheckCircle2,
   AlertTriangle,
+  StickyNote,
 } from "lucide-react";
 import { getAuthorName } from "../utils/authUser";
 import LastUpdatedBar from "./LastUpdatedBar";
 import {
   createInitialPiano,
   computePianoProjection,
+  getPacTransferTotals,
   formatEuro,
 } from "../utils/pianoUtils";
+import { DEFAULT_TRIP_STATUSES, normalizeTripStatuses } from "../utils/tripStatusesUtils";
 import { getBudgetLiberoForMonth, getCurrentMonthKey } from "../utils/appParamsUtils";
 
 function getLatestSnapshot(acc) {
@@ -42,12 +45,15 @@ function getLatestSnapshot(acc) {
 }
 
 export default function Piano({
+  transactions = [],
   appParams = null,
   onOpenConti,
   onOpenSettings,
 }) {
   const [piano, setPiano] = useState(createInitialPiano());
   const [accounts, setAccounts] = useState([]);
+  const [unifiedTrips, setUnifiedTrips] = useState([]);
+  const [tripStatuses, setTripStatuses] = useState(DEFAULT_TRIP_STATUSES);
   const [saving, setSaving] = useState(false);
 
   const auth = getAuth();
@@ -66,6 +72,10 @@ export default function Piano({
             ...defaults.proiezioneOverrides,
             ...(data.proiezioneOverrides || {}),
           },
+          vociEseguite: {
+            ...(defaults.vociEseguite || {}),
+            ...(data.vociEseguite || {}),
+          },
         });
       } else {
         setPiano(defaults);
@@ -76,9 +86,21 @@ export default function Piano({
       setAccounts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
+    const unsubTrips = onSnapshot(userQuery(db, "trips_unified", user.uid), (snap) => {
+      setUnifiedTrips(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
+
+    const unsubStatuses = onSnapshot(userConfigDoc(db, "settings", user.uid, "trip_statuses"), (snap) => {
+      if (snap.exists() && Array.isArray(snap.data()?.items)) {
+        setTripStatuses(normalizeTripStatuses(snap.data().items));
+      }
+    });
+
     return () => {
       unsubPiano();
       unsubAcc();
+      unsubTrips();
+      unsubStatuses();
     };
   }, [user]);
 
@@ -95,9 +117,19 @@ export default function Piano({
     [revolutDepositAccount]
   );
 
+  const pacTransferTotals = useMemo(
+    () => getPacTransferTotals(transactions, accounts),
+    [transactions, accounts]
+  );
+
   const projection = useMemo(
-    () => computePianoProjection(piano, latestDepositSnapshot, appParams),
-    [piano, latestDepositSnapshot, appParams]
+    () =>
+      computePianoProjection(piano, latestDepositSnapshot, appParams, {
+        pacBaseAmount: pacTransferTotals.count > 0 ? pacTransferTotals.netTransfers : null,
+        unifiedTrips,
+        tripStatuses,
+      }),
+    [piano, latestDepositSnapshot, appParams, pacTransferTotals, unifiedTrips, tripStatuses]
   );
 
   const currentBudget = useMemo(
@@ -118,7 +150,43 @@ export default function Piano({
     }));
   };
 
-  const handleSaveOverrides = async () => {
+  const toggleVoceEseguita = async (execKey, label) => {
+    if (!user) return;
+    const prevVal = Boolean(piano?.vociEseguite?.[execKey]);
+    const nextVal = !prevVal;
+    const nextMap = {
+      ...(piano.vociEseguite || {}),
+      [execKey]: nextVal,
+    };
+
+    setPiano((prev) => ({
+      ...prev,
+      vociEseguite: nextMap,
+    }));
+
+    try {
+      await setDoc(
+        userConfigDoc(db, "settings", user.uid, "piano"),
+        {
+          vociEseguite: nextMap,
+          creato_da: user.uid,
+          autore_nome: getAuthorName(user),
+          updatedAt: Timestamp.now(),
+        },
+        { merge: true }
+      );
+      toast.success(
+        nextVal
+          ? `"${label}" segnato come eseguito (già nel saldo reale).`
+          : `"${label}" rimesso tra le voci previste.`
+      );
+    } catch (err) {
+      console.error("Errore aggiornamento voce eseguita:", err);
+      toast.error("Errore nel salvataggio dello stato.");
+    }
+  };
+
+  const handleSaveNotes = async () => {
     if (!user) return;
     setSaving(true);
     try {
@@ -126,12 +194,14 @@ export default function Piano({
         userConfigDoc(db, "settings", user.uid, "piano"),
         {
           proiezioneOverrides: piano.proiezioneOverrides || {},
-          creato_da: user.uid, autore_nome: getAuthorName(user),
+          vociEseguite: piano.vociEseguite || {},
+          creato_da: user.uid,
+          autore_nome: getAuthorName(user),
           updatedAt: Timestamp.now(),
         },
         { merge: true }
       );
-      toast.success("Viaggi e note della proiezione salvati!");
+      toast.success("Note della proiezione salvate!");
     } catch (err) {
       console.error("Errore salvataggio piano:", err);
       toast.error("Errore durante il salvataggio.");
@@ -139,6 +209,8 @@ export default function Piano({
       setSaving(false);
     }
   };
+
+  const currentMonthRow = projection.rows.find((r) => r.isCurrentMonth) || null;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500 pb-20">
@@ -149,7 +221,7 @@ export default function Piano({
             Piano & Proiezione
           </h2>
           <p className="text-slate-500 text-xs font-medium mt-1">
-            Calcolato in tempo reale dai parametri di Impostazioni (compresa la decorrenza mensile).
+            La colonna Viaggi esclude automaticamente i viaggi annullati o chiusi.
           </p>
           <LastUpdatedBar items={[piano, appParams]} />
         </div>
@@ -164,17 +236,16 @@ export default function Piano({
           </Button>
           <Button
             type="button"
-            onClick={handleSaveOverrides}
+            onClick={handleSaveNotes}
             disabled={saving}
             className="rounded-2xl bg-slate-900 hover:bg-slate-800 text-xs font-bold h-10"
           >
             <Save size={14} className="mr-1.5" />
-            {saving ? "Salvataggio..." : "Salva viaggi/note"}
+            {saving ? "Salvataggio..." : "Salva note"}
           </Button>
         </div>
       </header>
 
-      {/* RIEPILOGO PROIEZIONE */}
       <Card className="border-none shadow-2xl rounded-[2.5rem] bg-slate-900 text-white">
         <CardContent className="p-6 md:p-8 grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="p-4 rounded-3xl bg-white/5 border border-white/10">
@@ -205,7 +276,8 @@ export default function Piano({
               {formatEuro(projection.finalEtf)}
             </p>
             <p className="text-[11px] text-slate-400 mt-1">
-              Senza ipotesi di rendimento
+              Base iniziale: {formatEuro(projection.initialEtf)}{" "}
+              ({projection.etfSource === "storico_pac" ? "da storico PAC" : projection.etfSource === "parametro" ? "da Impostazioni" : "non impostata"})
             </p>
           </div>
 
@@ -234,7 +306,65 @@ export default function Piano({
         </CardContent>
       </Card>
 
-      {/* TABELLA PROIEZIONE MESE PER MESE */}
+      {currentMonthRow && (
+        <Card className="border-none shadow-lg rounded-[2rem] bg-white">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-black text-slate-900">
+              Entrate previste di {currentMonthRow.label} (già incluse nel saldo reale?)
+            </CardTitle>
+            <p className="text-xs text-slate-500">
+              Spunta le voci già presenti nel saldo reale del deposito: non verranno riapplicate nel mese in corso.
+            </p>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-2.5">
+            {currentMonthRow.versamentoPrevisto !== null && (
+              <label className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer text-xs font-bold">
+                <input
+                  type="checkbox"
+                  checked={currentMonthRow.versamentoEseguito}
+                  onChange={() =>
+                    toggleVoceEseguita(
+                      currentMonthRow.versamentoKey,
+                      `Versamento ${currentMonthRow.label}`
+                    )
+                  }
+                  className="h-4 w-4 accent-emerald-600 rounded"
+                />
+                <span>
+                  Versamento deposito ({formatEuro(currentMonthRow.versamentoPrevisto)})
+                </span>
+                {currentMonthRow.versamentoEseguito && (
+                  <Badge className="bg-emerald-100 text-emerald-800 border-none text-[9px] font-black uppercase">
+                    Eseguito
+                  </Badge>
+                )}
+              </label>
+            )}
+            {currentMonthRow.extraDetails.map((ex) => (
+              <label
+                key={ex.execKey}
+                className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer text-xs font-bold"
+              >
+                <input
+                  type="checkbox"
+                  checked={ex.eseguito}
+                  onChange={() => toggleVoceEseguita(ex.execKey, ex.nome)}
+                  className="h-4 w-4 accent-emerald-600 rounded"
+                />
+                <span>
+                  {ex.nome} ({formatEuro(ex.quotaDeposito)})
+                </span>
+                {ex.eseguito && (
+                  <Badge className="bg-emerald-100 text-emerald-800 border-none text-[9px] font-black uppercase">
+                    Eseguito
+                  </Badge>
+                )}
+              </label>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
       <Card className="border-none shadow-xl rounded-[2.5rem] bg-white overflow-hidden">
         <CardHeader className="pb-3">
           <CardTitle className="text-lg font-black text-slate-900">
@@ -245,69 +375,81 @@ export default function Piano({
           <Table>
             <TableHeader className="bg-slate-50/80">
               <TableRow>
-                <TableHead className="pl-5 text-[10px] font-black uppercase text-slate-400">Mese</TableHead>
+                <TableHead className="pl-5 text-[10px] font-black uppercase text-slate-400 min-w-[220px]">Mese & Nota</TableHead>
                 <TableHead className="text-right text-[10px] font-black uppercase text-slate-400">Budget</TableHead>
                 <TableHead className="text-right text-[10px] font-black uppercase text-slate-400">Versam.</TableHead>
                 <TableHead className="text-right text-[10px] font-black uppercase text-slate-400">Extra</TableHead>
-                <TableHead className="text-right text-[10px] font-black uppercase text-slate-400">Viaggi</TableHead>
+                <TableHead className="text-right text-[10px] font-black uppercase text-slate-400">Viaggi (auto)</TableHead>
                 <TableHead className="text-right text-[10px] font-black uppercase text-slate-400">Deposito</TableHead>
                 <TableHead className="text-right pr-5 text-[10px] font-black uppercase text-slate-400">ETF cum.</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {projection.rows.map((r) => (
-                <TableRow key={r.key}>
-                  <TableCell className="pl-5">
-                    <p className="text-xs font-black text-slate-900">{r.label}</p>
+                <TableRow key={r.key} data-testid={`piano-row-${r.key}`}>
+                  <TableCell className="pl-5 py-3 align-top">
+                    <div className="text-xs font-black text-slate-900 flex items-center gap-1.5">
+                      {r.label}
+                      {r.isCurrentMonth && (
+                        <Badge className="bg-blue-600 text-white border-none text-[8px] font-black uppercase">
+                          In corso
+                        </Badge>
+                      )}
+                    </div>
                     {r.extraDetails.map((ex, i) => (
                       <Badge
                         key={i}
-                        className="mt-1 mr-1 bg-emerald-100 text-emerald-800 border-none text-[9px] font-black"
+                        className={`mt-1 mr-1 border-none text-[9px] font-black ${
+                          ex.eseguito && r.isCurrentMonth
+                            ? "bg-slate-100 text-slate-500 line-through"
+                            : "bg-emerald-100 text-emerald-800"
+                        }`}
                       >
                         {ex.nome} ({ex.dataLabel})
                       </Badge>
                     ))}
-                  </TableCell>
-                  <TableCell className="text-right text-xs font-bold text-slate-700">
-                    {formatEuro(r.budgetLibero)}
-                  </TableCell>
-                  <TableCell className="text-right text-xs font-bold text-slate-700">
-                    {formatEuro(r.versamento)}
-                  </TableCell>
-                  <TableCell className="text-right text-xs font-black text-emerald-600">
-                    {r.extra > 0 ? `+${formatEuro(r.extra)}` : "—"}
-                  </TableCell>
-                  <TableCell className="text-right">
+                    {r.nota && (
+                      <p
+                        data-testid={`piano-nota-display-${r.key}`}
+                        className="mt-1.5 text-[11px] font-semibold text-amber-300 flex items-start gap-1"
+                      >
+                        <StickyNote size={12} className="shrink-0 mt-0.5" />
+                        <span>{r.nota}</span>
+                      </p>
+                    )}
                     <Input
-                      type="number"
-                      step="1"
-                      value={r.viaggi || ""}
-                      placeholder="0"
-                      onChange={(e) =>
-                        updateOverride(
-                          r.key,
-                          "viaggi",
-                          e.target.value === "" ? 0 : parseFloat(e.target.value)
-                        )
-                      }
-                      className="h-8 w-20 ml-auto text-right text-xs font-black bg-slate-50 border-slate-200 rounded-lg"
+                      id={`piano-nota-${r.key}`}
+                      data-testid={`piano-nota-${r.key}`}
+                      type="text"
+                      value={r.nota}
+                      placeholder="Nota mese..."
+                      onChange={(e) => updateOverride(r.key, "nota", e.target.value)}
+                      className="mt-1.5 h-7 text-[11px] font-medium bg-slate-50 border-slate-200 rounded-lg"
                     />
                   </TableCell>
-                  <TableCell className="text-right text-xs font-black text-slate-900">
+                  <TableCell className="text-right text-xs font-bold text-slate-700 pt-4 align-top">
+                    {formatEuro(r.budgetLibero)}
+                  </TableCell>
+                  <TableCell className="text-right text-xs font-bold text-slate-700 pt-4 align-top">
+                    {formatEuro(r.versamento)}
+                  </TableCell>
+                  <TableCell className="text-right text-xs font-black text-emerald-600 pt-4 align-top">
+                    {r.extra > 0 ? `+${formatEuro(r.extra)}` : "—"}
+                  </TableCell>
+                  <TableCell className="text-right text-xs font-black text-amber-700 pt-4 align-top">
+                    {r.viaggi > 0 ? formatEuro(r.viaggi) : "—"}
+                  </TableCell>
+                  <TableCell
+                    title={r.nota || undefined}
+                    className="text-right text-xs font-black text-slate-900 pt-4 align-top"
+                  >
                     {formatEuro(r.saldoDeposito)}
                   </TableCell>
-                  <TableCell className="text-right pr-5 text-xs font-black text-blue-600">
+                  <TableCell className="text-right pr-5 text-xs font-black text-blue-600 pt-4 align-top">
                     {formatEuro(r.etfCumulato)}
                   </TableCell>
                 </TableRow>
               ))}
-              {projection.rows.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={7} className="text-center py-8 text-xs font-bold text-slate-400">
-                    Mese finale proiezione da definire in Impostazioni.
-                  </TableCell>
-                </TableRow>
-              )}
             </TableBody>
           </Table>
         </CardContent>
@@ -315,5 +457,3 @@ export default function Piano({
     </div>
   );
 }
-
-

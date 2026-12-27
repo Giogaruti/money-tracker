@@ -1,3 +1,4 @@
+
 import { getSectionName } from "../utils/sectionsConfig";
 import { resolveAuthorDisplay } from "../utils/authUser";
 import React, { useState, useEffect, useMemo } from "react";
@@ -176,6 +177,15 @@ export default function Stato({ transactions = [], settings = null, appParams: p
       activePeriod.monthIdx
     );
 
+    const extraStatus = computeMonthlyBudgetStatus(
+      transactions,
+      settings,
+      appParams,
+      currentYear,
+      currentMonthIdx,
+      { useSalaryPeriod: false }
+    );
+
     const allMonthExpenses = transactions.filter((t) => {
       if (isInternalTransfer(t)) return false;
       if (getTransactionTipo(t) !== "uscita") return false;
@@ -220,6 +230,8 @@ export default function Stato({ transactions = [], settings = null, appParams: p
     return {
       periodLabel: currentStatus.period?.labelWithStatus || currentStatus.period?.label || "",
       speseRegistrate,
+      extraBudgetSpent: extraStatus.extraBudgetSpent,
+      extraBudgetInBusta: extraStatus.extraBudgetInBusta,
       residuo,
       rinnoviDaRiservare,
       dopoRiserva,
@@ -227,7 +239,7 @@ export default function Stato({ transactions = [], settings = null, appParams: p
       giudizio,
       pendingRenewals,
     };
-  }, [transactions, subscriptions, refundsMap, monthlyBudget, currentYear, currentMonthIdx]);
+  }, [transactions, subscriptions, refundsMap, monthlyBudget, currentYear, currentMonthIdx, settings, appParams]);
 
   // Ultimo check-in compilato
   const latestCheckin = useMemo(() => {
@@ -260,7 +272,11 @@ export default function Stato({ transactions = [], settings = null, appParams: p
       ``,
       `1. BUDGET MESE CORRENTE (${currentMonthLabel} — ${monthSummary.periodLabel})`,
       `- Speso di vita contro budget (senza extra): ${formatEuro(monthSummary.speseRegistrate)} / ${formatEuro(monthlyBudget)}`,
-      `- Totale extra budget del mese: ${formatEuro(computeMonthlyBudgetStatus(transactions, settings, appParams, currentYear, currentMonthIdx).extraBudgetSpent)}`,
+      `- Totale extra budget del mese: ${formatEuro(monthSummary.extraBudgetSpent)}${
+        monthSummary.extraBudgetInBusta > 0
+          ? ` (di cui in busta: ${formatEuro(monthSummary.extraBudgetInBusta)})`
+          : ""
+      }`,
       `- Budget residuo: ${formatEuro(monthSummary.residuo)}`,
       `- Rinnovi da riservare: ${formatEuro(monthSummary.rinnoviDaRiservare)} (${monthSummary.pendingRenewals.length} voci)`,
       `- Dopo riserva rinnovi: ${formatEuro(monthSummary.dopoRiserva)}`,

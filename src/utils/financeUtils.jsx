@@ -22,18 +22,28 @@ export function formatCurrency(val, { showPlus = false, fallback = "da definire"
 }
 
 /**
- * Legge il budget mensile dalle Impostazioni (`appParams`, rispettando la decorrenza
- * del mese richiesto) oppure da `settings.monthlyBudget`.
- * Se non definito, restituisce `null` (le viste mostrano "da definire" senza inventare cifre).
+ * Unica funzione condivisa per l'etichetta di mese/anno di un periodo:
+ * calcolata dinamicamente dalla data di fine periodo tramite Intl.DateTimeFormat.
  */
-export function getMonthlyBudget(settings, appParams = null, monthKey = getCurrentMonthKey()) {
-  if (appParams) {
-    const { effettivo } = getBudgetLiberoForMonth(appParams, monthKey);
-    if (effettivo !== null && Number.isFinite(effettivo)) return effettivo;
-    return null;
-  }
-  const val = Number(settings?.monthlyBudget);
-  return Number.isFinite(val) && val > 0 ? val : null;
+export function formatPeriodMonthLabel(endDate, { short = false } = {}) {
+  const d = endDate instanceof Date ? endDate : new Date(endDate);
+  if (!d || Number.isNaN(d.getTime())) return "";
+  const formatted = new Intl.DateTimeFormat("it-IT", {
+    month: short ? "short" : "long",
+    year: short ? undefined : "numeric",
+  }).format(d);
+  return short ? formatted : formatted.charAt(0).toUpperCase() + formatted.slice(1);
+}
+
+/**
+ * Legge il budget mensile esclusivamente dalle Impostazioni (`appParams`, rispettando
+ * la decorrenza del mese richiesto). Se non disponibile, restituisce `null` (mai fallback legacy).
+ */
+export function getMonthlyBudget(_settings, appParams = null, monthKey = getCurrentMonthKey()) {
+  if (!appParams) return null;
+  const { effettivo } = getBudgetLiberoForMonth(appParams, monthKey);
+  if (effettivo !== null && Number.isFinite(effettivo)) return effettivo;
+  return null;
 }
 
 export function getAccountsList(settings) {
@@ -118,13 +128,6 @@ function round2(n) {
   return Math.round((Number(n || 0) + Number.EPSILON) * 100) / 100;
 }
 
-/**
- * Unica fonte di verità condivisa (Dashboard, Budget, Check-in, Home, Stato, Parità, Analisi)
- * per calcolare le spese di vita mensili al NETTO di tutti i rimborsi (sia collegati a una
- * specifica spesa sia rimborsi generici del mese non collegati), il totale extra budget,
- * il totale uscite nette del mese, le entrate reali e il bilancio netto del mese.
- */
-
 function toIsoLocal(d) {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -139,7 +142,10 @@ function parseIsoLocal(iso, endOfDay = false) {
 }
 
 function formatDayMonth(d) {
-  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+  return new Intl.DateTimeFormat("it-IT", {
+    day: "2-digit",
+    month: "2-digit",
+  }).format(d);
 }
 
 function addDaysDate(d, deltaDays, endOfDay = false) {
@@ -218,7 +224,6 @@ function findSalaryCreditForMonth(year, monthIdx, credits = [], appParams = null
   const expectedIso = getExpectedPaydayIso(year, monthIdx, appParams);
   const expectedDate = parseIsoLocal(expectedIso, false);
 
-  // Cerca un accredito effettivo entro [-10, +15] giorni dalla data attesa del mese
   const windowStart = addDaysDate(expectedDate, -10, false).getTime();
   const windowEnd = addDaysDate(expectedDate, 15, true).getTime();
 
@@ -228,7 +233,6 @@ function findSalaryCreditForMonth(year, monthIdx, credits = [], appParams = null
   });
 
   if (candidates.length > 0) {
-    // Più vicino alla data attesa
     candidates.sort(
       (a, b) =>
         Math.abs(a.date.getTime() - expectedDate.getTime()) -
@@ -237,7 +241,6 @@ function findSalaryCreditForMonth(year, monthIdx, credits = [], appParams = null
     return candidates[0];
   }
 
-  // Fallback: accredito nello stesso anno/mese calendario
   const sameMonth = credits.filter(
     (c) => c.date.getFullYear() === year && c.date.getMonth() === monthIdx
   );
@@ -245,12 +248,7 @@ function findSalaryCreditForMonth(year, monthIdx, credits = [], appParams = null
 }
 
 /**
- * Calcola il periodo di budget "da stipendio a stipendio" per il mese di riferimento (year, monthIdx):
- * - Inizio: data dell'ultimo accredito effettivo dello stipendio (se presente), altrimenti data attesa del mese precedente.
- * - Fine: data attesa del prossimo accredito (o giorno prima di un eventuale accredito successivo già arrivato),
- *   sempre indicata come attesa (`endIsExpected: true`) finché il nuovo stipendio non è arrivato.
- * - Se arriva un nuovo stipendio (in anticipo o in ritardo), il periodo precedente chiude il giorno prima
- *   e il nuovo periodo riparte dalla data reale dell'accredito verso la fine attesa del mese successivo.
+ * Calcola il periodo di budget "da stipendio a stipendio" per il mese di riferimento (year, monthIdx).
  */
 export function getSalaryBudgetPeriod(year, monthIdx, transactions = [], appParams = null) {
   const credits = getActualSalaryCredits(transactions);
@@ -271,8 +269,6 @@ export function getSalaryBudgetPeriod(year, monthIdx, transactions = [], appPara
     appParams
   );
 
-  // Inizio del periodo del mese (year, monthIdx):
-  // data effettiva dello stipendio del mese se presente, altrimenti data attesa del mese.
   const startDate = currCredit
     ? new Date(
         currCredit.date.getFullYear(),
@@ -286,9 +282,6 @@ export function getSalaryBudgetPeriod(year, monthIdx, transactions = [], appPara
     : parseIsoLocal(currExpectedIso, false);
   const startIsActual = Boolean(currCredit);
 
-  // Fine del periodo del mese (year, monthIdx):
-  // giorno prima dell'accredito effettivo del mese successivo (se già arrivato)
-  // oppure giorno prima della data attesa del mese successivo ("attesa").
   const nextPaydayDate = nextCredit
     ? new Date(
         nextCredit.date.getFullYear(),
@@ -311,6 +304,7 @@ export function getSalaryBudgetPeriod(year, monthIdx, transactions = [], appPara
     Math.round((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24))
   );
   const shortRange = `${formatDayMonth(startDate)} - ${formatDayMonth(endDate)}`;
+  const endMonthDate = new Date(endDate.getFullYear(), endDate.getMonth(), 1);
 
   return {
     monthKey: `${year}-${String(monthIdx + 1).padStart(2, "0")}`,
@@ -326,6 +320,8 @@ export function getSalaryBudgetPeriod(year, monthIdx, transactions = [], appPara
     expectedPaydayIso: nextExpectedIso,
     totalDays,
     shortRange,
+    periodMonthLabel: formatPeriodMonthLabel(endMonthDate),
+    periodMonthShort: formatPeriodMonthLabel(endMonthDate, { short: true }),
     label: `Periodo ${shortRange}`,
     labelWithStatus: `Periodo ${shortRange} (fine ${endStatusText})`,
   };
@@ -333,15 +329,15 @@ export function getSalaryBudgetPeriod(year, monthIdx, transactions = [], appPara
 
 /**
  * Dato un oggetto Date (o ISO string), restituisce il periodo di budget (da stipendio a stipendio)
- * a cui appartiene quella data.
+ * a cui appartiene quella data, gestendo anche il passaggio tra anni.
  */
 export function getBudgetMonthForDate(targetDate = new Date(), transactions = [], appParams = null) {
   const d = targetDate instanceof Date ? targetDate : parseIsoLocal(String(targetDate), false);
-  const t = d.getTime();
+  const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12, 0, 0).getTime();
   const baseYear = d.getFullYear();
   const baseMonth = d.getMonth();
 
-  for (const offset of [0, 1, -1]) {
+  for (const offset of [0, -1, 1]) {
     const cand = new Date(baseYear, baseMonth + offset, 1);
     const period = getSalaryBudgetPeriod(
       cand.getFullYear(),
@@ -349,7 +345,17 @@ export function getBudgetMonthForDate(targetDate = new Date(), transactions = []
       transactions,
       appParams
     );
-    if (t >= period.startDate.getTime() && t <= period.endDate.getTime()) {
+    const pStart = new Date(
+      period.startDate.getFullYear(),
+      period.startDate.getMonth(),
+      period.startDate.getDate(),
+      0,
+      0,
+      0,
+      0
+    ).getTime();
+    const pEnd = period.endDate.getTime();
+    if (t >= pStart && t <= pEnd) {
       return period;
     }
   }
@@ -383,12 +389,10 @@ export function computeMonthlyBudgetStatus(
   const monthExps = monthRealTxs.filter((t) => getTransactionTipo(t) === "uscita");
   const monthIncsPure = monthRealTxs.filter((t) => getTransactionTipo(t) === "entrata");
 
-  // Rimborsi del mese NON collegati a una specifica uscita (quelli collegati sono già in refundsMap)
   const monthUnlinkedRefunds = monthRealTxs.filter(
     (t) => getTransactionTipo(t) === "rimborso" && !t.rimborsa_movimento
   );
 
-  // Rimborsi generici che abbattono le spese di vita nel budget (esclusi viaggi ed extra_budget)
   const unlinkedBudgetRefundTxs = monthUnlinkedRefunds.filter(
     (t) => !t.vacationId && !isExtraBudget(t)
   );
@@ -407,6 +411,9 @@ export function computeMonthlyBudgetStatus(
   const unlinkedBudgetRefunds = round2(
     unlinkedBudgetRefundTxs.reduce((sum, t) => sum + Number(t.amount || 0), 0)
   );
+  const unlinkedExtraRefunds = round2(
+    unlinkedExtraRefundTxs.reduce((sum, t) => sum + Number(t.amount || 0), 0)
+  );
   const totalBudgetRefunds = round2(linkedBudgetRefunds + unlinkedBudgetRefunds);
 
   const spent = round2(Math.max(0, budgetAfterLinked - unlinkedBudgetRefunds));
@@ -414,10 +421,12 @@ export function computeMonthlyBudgetStatus(
   const extraAfterLinked = round2(
     extraTxs.reduce((sum, t) => sum + getNetExpenseAmount(t, refundsMap), 0)
   );
-  const unlinkedExtraRefunds = round2(
-    unlinkedExtraRefundTxs.reduce((sum, t) => sum + Number(t.amount || 0), 0)
-  );
   const extraBudgetSpent = round2(Math.max(0, extraAfterLinked - unlinkedExtraRefunds));
+
+  const extraInBustaTxs = extraTxs.filter((t) => Boolean(String(t?.busta || "").trim()));
+  const extraBudgetInBusta = round2(
+    extraInBustaTxs.reduce((sum, t) => sum + getNetExpenseAmount(t, refundsMap), 0)
+  );
 
   const allExpsAfterLinked = round2(
     monthExps.reduce((sum, t) => sum + getNetExpenseAmount(t, refundsMap), 0)
@@ -430,7 +439,6 @@ export function computeMonthlyBudgetStatus(
   const monthIncomes = round2(
     monthIncsPure.reduce((sum, t) => sum + Number(t.amount || 0), 0)
   );
-  // Bilancio netto esatto: entrate reali + rimborsi non collegati − uscite (già nette dei rimborsi collegati)
   const monthNetBalance = round2(monthIncomes + allUnlinkedRefundsTotal - allExpsAfterLinked);
 
   const remaining =
@@ -455,6 +463,7 @@ export function computeMonthlyBudgetStatus(
     unlinkedBudgetRefunds,
     totalBudgetRefunds,
     extraBudgetSpent,
+    extraBudgetInBusta,
     totalMonthExpenses,
     monthIncomes,
     monthNetBalance,

@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect, useMemo } from "react";
 import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
@@ -46,7 +47,9 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { getAuthorName } from "../utils/authUser";
-import { formatCurrency,
+import {
+  formatCurrency,
+  formatPeriodMonthLabel,
   getMonthlyBudget,
   computeMonthlyBudgetStatus,
   getBudgetMonthForDate,
@@ -157,10 +160,10 @@ export default function BudgetMensile({ transactions = [], settings = null, appP
   const currentYear = activeBudgetPeriod.year;
   const currentMonthIdx = activeBudgetPeriod.monthIdx;
   const currentMonthKey = activeBudgetPeriod.monthKey;
-  const currentMonthLabel = new Date(currentYear, currentMonthIdx, 1).toLocaleDateString("it-IT", {
-    month: "long",
-    year: "numeric",
-  });
+  const currentMonthLabel = useMemo(
+    () => formatPeriodMonthLabel(activeBudgetPeriod.endDate),
+    [activeBudgetPeriod]
+  );
 
   const monthlyBudget = getMonthlyBudget(settings, appParams, currentMonthKey);
   const sogliaSemaforo = getSogliaSemaforo(appParams);
@@ -905,5 +908,3 @@ function MetricBox({ label, value, sub, accent = "text-white" }) {
     </div>
   );
 }
-
-

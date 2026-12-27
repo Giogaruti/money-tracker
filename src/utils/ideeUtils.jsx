@@ -1,3 +1,10 @@
+import {
+  DEFAULT_IDEE_STATUSES,
+  findIdeaStatusMeta,
+  isIdeaArchivedByMeta,
+  isIdeaActiveByMeta,
+} from "./ideeStatusesUtils";
+
 export const DEFAULT_IDEE_AREE = [
   "Soldi",
   "Ferie",
@@ -8,48 +15,21 @@ export const DEFAULT_IDEE_AREE = [
   "Altro",
 ];
 
-export const IDEE_STATI = [
-  "Nuova",
-  "Da valutare",
-  "In corso",
-  "Fatta",
-  "Scartata",
-];
+export const IDEE_STATI = DEFAULT_IDEE_STATUSES.map((s) => s.label);
 
 export const IDEE_PRIORITA = ["Bassa", "Normale", "Alta"];
 
-export function getStatoBadgeClass(stato) {
-  switch (stato) {
-    case "Nuova":
-      return "bc-idea-stato-nuova";
-    case "Da valutare":
-      return "bc-idea-stato-valutare";
-    case "In corso":
-      return "bc-idea-stato-corso";
-    case "Fatta":
-      return "bc-idea-stato-fatta";
-    case "Scartata":
-      return "bc-idea-stato-scartata";
-    default:
-      return "bc-idea-stato-scartata";
-  }
+export { findIdeaStatusMeta, isIdeaArchivedByMeta, isIdeaActiveByMeta };
+
+export function getStatoBadgeClass(stato, statuses = DEFAULT_IDEE_STATUSES) {
+  const meta = findIdeaStatusMeta({ stato }, statuses);
+  if (meta?.badgeClass) return meta.badgeClass;
+  if (meta?.isArchive) return "bc-idea-stato-scartata";
+  return "bc-idea-stato-nuova";
 }
 
-export function getStatoActiveButtonClass(stato) {
-  switch (stato) {
-    case "Nuova":
-      return "bc-idea-stato-nuova shadow-sm";
-    case "Da valutare":
-      return "bc-idea-stato-valutare shadow-sm";
-    case "In corso":
-      return "bc-idea-stato-corso shadow-sm";
-    case "Fatta":
-      return "bc-idea-stato-fatta shadow-sm";
-    case "Scartata":
-      return "bc-idea-stato-scartata shadow-sm";
-    default:
-      return "bc-idea-stato-nuova shadow-sm";
-  }
+export function getStatoActiveButtonClass(stato, statuses = DEFAULT_IDEE_STATUSES) {
+  return `${getStatoBadgeClass(stato, statuses)} shadow-sm`;
 }
 
 export function getPrioritaBadgeClass(priorita) {
@@ -150,4 +130,3 @@ export const DEMO_IDEAS = [
     commenti: [],
   },
 ];
-

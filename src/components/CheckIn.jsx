@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
+import { userQuery, userCheckinDocId } from "../utils/userScope";
 import { db } from "../firebase/config";
 import {
   collection,
-  query,
   onSnapshot,
   doc,
   setDoc,
@@ -48,26 +47,29 @@ function toIsoDate(d) {
   return `${y}-${m}-${day}`;
 }
 
+function getTodayIso() {
+  return toIsoDate(new Date());
+}
+
 function parseIsoDate(iso) {
   const [y, m, d] = String(iso).split("-").map(Number);
   return new Date(y, m - 1, d, 12, 0, 0);
 }
 
-/**
- * Restituisce il venerdì della settimana corrente (Lun–Dom):
- * Lun (+4), Mar (+3), Mer (+2), Gio (+1), Ven (0), Sab (-1), Dom (-2).
- */
-function getCurrentWeekFridayIso() {
-  const now = new Date();
-  const dow = now.getDay(); // 0=Dom, 1=Lun, ..., 5=Ven, 6=Sab
-  const diff = dow === 0 ? -2 : 5 - dow;
-  const fri = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff, 12, 0, 0);
-  return toIsoDate(fri);
+function getWeekBounds(refDate = new Date()) {
+  const d = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate(), 12, 0, 0);
+  const dow = d.getDay();
+  const mondayOffset = dow === 0 ? -6 : 1 - dow;
+  const start = new Date(d.getFullYear(), d.getMonth(), d.getDate() + mondayOffset, 0, 0, 0, 0);
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6, 23, 59, 59, 999);
+  return { start, end, startIso: toIsoDate(start), endIso: toIsoDate(end) };
 }
 
-/**
- * Genera tutti i venerdì dal 23/10/2026 fino a endIso (incluso).
- */
+function getWeekKeyForIso(iso) {
+  if (!iso) return "";
+  return getWeekBounds(parseIsoDate(iso)).startIso;
+}
+
 function generateFridays(startIso, endIso) {
   const list = [];
   const curr = parseIsoDate(startIso);
@@ -99,12 +101,11 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
   const [expandedDate, setExpandedDate] = useState(null);
   const [showAllFuture, setShowAllFuture] = useState(false);
 
-  // Stato del form (sempre con ID e label stabili per Instinct e Gioele)
   const [isFormVisible, setIsFormVisible] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveConfirmation, setSaveConfirmation] = useState("");
   const [form, setForm] = useState({
-    data: getCurrentWeekFridayIso(),
+    data: getTodayIso(),
     speseSettimana: "",
     novitaPiani: "",
     note: "",
@@ -118,17 +119,20 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
   const formRef = useRef(null);
   const auth = getAuth();
   const user = auth.currentUser;
-  const currentFridayIso = useMemo(() => getCurrentWeekFridayIso(), []);
 
-  // Carica check-in e conti da Firestore
+  const todayIso = useMemo(() => getTodayIso(), []);
+  const currentWeek = useMemo(() => getWeekBounds(new Date()), []);
+
   useEffect(() => {
     if (!user) return;
     const unsubCheckins = onSnapshot(userQuery(db, "checkins", user.uid), (snap) => {
       const map = {};
       snap.docs.forEach((d) => {
         const data = d.data();
-        const key = data.data || d.id;
-        map[key] = { id: d.id, ...data };
+        const rawKey = data.data || d.id;
+        const isoMatch = String(rawKey).match(/\d{4}-\d{2}-\d{2}/);
+        const key = isoMatch ? isoMatch[0] : rawKey;
+        map[key] = { id: d.id, ...data, data: key };
       });
       setSavedCheckins(map);
     });
@@ -143,29 +147,11 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
     };
   }, [user]);
 
-  // Calcola i movimenti creati nella settimana che termina il venerdì `fridayIso` (Sabato -> Venerdì)
-  const computeWeeklyMovements = (fridayIso) => {
-    if (!fridayIso) return { count: 0, total: 0, startLabel: "", endLabel: "" };
-    const friDate = parseIsoDate(fridayIso);
-    const endMs = new Date(
-      friDate.getFullYear(),
-      friDate.getMonth(),
-      friDate.getDate(),
-      23,
-      59,
-      59,
-      999
-    ).getTime();
-    const startDate = new Date(
-      friDate.getFullYear(),
-      friDate.getMonth(),
-      friDate.getDate() - 6,
-      0,
-      0,
-      0,
-      0
-    );
-    const startMs = startDate.getTime();
+  const computeWeeklyMovements = (refIso) => {
+    if (!refIso) return { count: 0, total: 0, startLabel: "", endLabel: "" };
+    const { start, end } = getWeekBounds(parseIsoDate(refIso));
+    const startMs = start.getTime();
+    const endMs = end.getTime();
 
     const weekTxs = transactions.filter((t) => {
       const ms = getCreatedMillis(t);
@@ -180,13 +166,11 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
     return {
       count: weekTxs.length,
       total,
-      startLabel: startDate.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" }),
-      endLabel: friDate.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" }),
+      startLabel: start.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" }),
+      endLabel: end.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" }),
     };
   };
 
-  // Calcola speso del mese contro il budget (senza extra) e totale extra budget del mese
-  // usando la stessa fonte unica di verità (`appParams` con decorrenza) della pagina Budget e del Piano.
   const computeMonthlyBudgetSummary = (isoDate) => {
     if (!isoDate) {
       return {
@@ -233,7 +217,6 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
     [form.data, transactions, settings, appParams]
   );
 
-  // Apri form per una specifica data (es. "Nuovo check-in" del venerdì in corso o modifica di una riga)
   const openFormForDate = (targetIso) => {
     setSaveConfirmation("");
     const existing = savedCheckins[targetIso];
@@ -298,15 +281,15 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
     }));
   };
 
-  // Aggiorna l'istantanea reale di un conto in `pacs` (Step 8)
   const upsertAccountSnapshot = async (matcherFn, defaultName, defaultTipo, amountNum, dateIso, author, now) => {
     const matched = accounts.find(matcherFn);
     const newSnap = {
       id: `snap_checkin_${dateIso}_${Date.now()}`,
       amount: amountNum,
       date: dateIso,
-      nota: "Aggiornato dal Check-in del venerdì",
-      creato_da: user.uid, autore_nome: author,
+      nota: `Aggiornato dal Check-in del ${dateIso}`,
+      creato_da: user.uid,
+      autore_nome: author,
       createdAt: now,
     };
 
@@ -314,24 +297,25 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
       const existingSnaps = Array.isArray(matched.saldi_reali) ? matched.saldi_reali : [];
       await updateDoc(doc(db, "pacs", matched.id), {
         saldi_reali: [newSnap, ...existingSnaps],
-        creato_da: user.uid, autore_nome: author,
+        creato_da: user.uid,
+        autore_nome: author,
         updatedAt: now,
       });
       return matched.nome;
-    } else {
-      await addDoc(collection(db, "pacs"), {
-        nome: defaultName,
-        tipo: defaultTipo,
-        capitaleIniziale: 0,
-        tassoAnnuo: defaultTipo === "Conto Deposito" ? 0.02 : 0,
-        saldi_reali: [newSnap],
-        userId: user.uid,
-        creato_da: user.uid, autore_nome: author,
-        createdAt: now,
-        updatedAt: now,
-      });
-      return defaultName;
     }
+    await addDoc(collection(db, "pacs"), {
+      nome: defaultName,
+      tipo: defaultTipo,
+      capitaleIniziale: 0,
+      tassoAnnuo: defaultTipo === "Conto Deposito" ? 0.02 : 0,
+      saldi_reali: [newSnap],
+      userId: user.uid,
+      creato_da: user.uid,
+      autore_nome: author,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return defaultName;
   };
 
   const handleSaveCheckin = async (e) => {
@@ -373,14 +357,14 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
         budgetMeseSnapshot: budgetSnap.budget,
         spesoMeseTesto: budgetSnap.text,
         userId: savedCheckins[docId]?.userId || user.uid,
-        creato_da: user.uid, autore_nome: author,
+        creato_da: user.uid,
+        autore_nome: author,
         createdAt: savedCheckins[docId]?.createdAt || now,
         updatedAt: now,
       };
 
       await setDoc(doc(db, "checkins", userCheckinDocId(user.uid, docId)), payload, { merge: true });
 
-      // Aggiorna le istantanee dei Conti per ogni saldo compilato
       const updatedAccounts = [];
       if (saldoBbvaNum !== null) {
         const name = await upsertAccountSnapshot(
@@ -442,39 +426,33 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
     }
   };
 
-  // Genera l'elenco di tutti i venerdì (dal 23/10/2026 in poi, inclusi i futuri vuoti)
   const diaryRows = useMemo(() => {
     const allFridays = generateFridays(FIRST_FRIDAY_ISO, LAST_FRIDAY_ISO);
+    const savedDates = Object.keys(savedCheckins).filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k));
 
-    // Aggiungi anche eventuali date salvate fuori dal calendario standard dei venerdì
-    const extraDates = Object.keys(savedCheckins).filter(
-      (k) => /^\d{4}-\d{2}-\d{2}$/.test(k) && !allFridays.includes(k)
-    );
-    const merged = Array.from(new Set([...allFridays, ...extraDates]));
-
-    // Limite futuro visibile di default: 4 venerdì dopo quello corrente (così i futuri sono già presenti e vuoti, ma senza 50 righe vuote in cima)
-    const currFriDate = parseIsoDate(currentFridayIso);
     const defaultMaxDate = new Date(
-      currFriDate.getFullYear(),
-      currFriDate.getMonth(),
-      currFriDate.getDate() + 28,
+      currentWeek.end.getFullYear(),
+      currentWeek.end.getMonth(),
+      currentWeek.end.getDate() + 28,
       12,
       0,
       0
     );
     const defaultMaxIso = toIsoDate(defaultMaxDate);
 
-    const visible = showAllFuture
-      ? merged
-      : merged.filter((iso) => iso <= defaultMaxIso || Boolean(savedCheckins[iso]));
+    const visibleFridays = showAllFuture
+      ? allFridays
+      : allFridays.filter((iso) => iso <= defaultMaxIso);
 
-    // Più recente in alto
-    return visible
+    const merged = Array.from(new Set([...savedDates, todayIso, ...visibleFridays]));
+
+    return merged
       .sort((a, b) => b.localeCompare(a))
       .map((iso) => {
         const entry = savedCheckins[iso] || null;
-        const isCurrent = iso === currentFridayIso;
-        const isFuture = iso > currentFridayIso;
+        const isToday = iso === todayIso;
+        const isInCurrentWeek = getWeekKeyForIso(iso) === currentWeek.startIso;
+        const isFuture = iso > todayIso;
         return {
           iso,
           dateLabel: parseIsoDate(iso).toLocaleDateString("it-IT", {
@@ -484,32 +462,32 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
             year: "numeric",
           }),
           entry,
-          isCurrent,
+          isToday,
+          isInCurrentWeek,
           isFuture,
         };
       });
-  }, [savedCheckins, currentFridayIso, showAllFuture]);
+  }, [savedCheckins, todayIso, currentWeek.startIso, currentWeek.end, showAllFuture]);
 
   const checkinListItems = useMemo(() => Object.values(savedCheckins), [savedCheckins]);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500 pb-20">
-      {/* HEADER */}
       <header className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
             <ClipboardCheck className="text-blue-600" size={26} />
-            Check-in del Venerdì
+            Check-in Settimanale
           </h2>
           <p className="text-slate-500 text-xs font-medium mt-1">
-            Diario settimanale dal 23/10/2026: spese, piani, saldi reali e stato budget.
+            Diario con data reale del check-in: spese, piani, saldi reali e stato budget.
           </p>
           <LastUpdatedBar items={checkinListItems} />
         </div>
         <Button
           id="btn-nuovo-checkin"
           type="button"
-          onClick={() => openFormForDate(currentFridayIso)}
+          onClick={() => openFormForDate(todayIso)}
           className="rounded-2xl bg-slate-900 hover:bg-slate-800 px-5 font-bold h-11"
         >
           <Plus className="mr-1.5" size={16} />
@@ -517,7 +495,6 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
         </Button>
       </header>
 
-      {/* CONFERMA VISIBILE DOPO IL SALVATAGGIO */}
       {saveConfirmation && (
         <Card
           id="checkin-save-confirmation"
@@ -531,14 +508,13 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
         </Card>
       )}
 
-      {/* FORM CHECK-IN (COMODO ANCHE PER INSTINCT: LABEL E ID STABILI, UN SOLO PULSANTE SALVA) */}
       {isFormVisible && (
         <div ref={formRef}>
           <Card className="border-2 border-blue-200 shadow-xl rounded-[2.5rem] bg-white">
             <CardHeader className="pb-3 flex flex-row items-center justify-between">
               <div>
                 <CardTitle className="text-lg font-black text-slate-900">
-                  Compila Check-in del Venerdì
+                  Compila Check-in
                 </CardTitle>
                 <p className="text-xs text-slate-500">
                   I saldi inseriti aggiornano automaticamente le istantanee nella sezione Conti.
@@ -556,7 +532,6 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
             </CardHeader>
             <CardContent>
               <form onSubmit={handleSaveCheckin} className="space-y-4">
-                {/* RIGA 1: DATA + SPESO DEL MESE CONTRO IL BUDGET (SOLA LETTURA) */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <Label
@@ -609,7 +584,6 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
                   </div>
                 </div>
 
-                {/* RIGA 2: MOVIMENTI CARICATI QUESTA SETTIMANA (PRECOMPILATI, MODIFICABILI) */}
                 <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-2">
                   <p className="text-[10px] font-black uppercase text-slate-500">
                     Movimenti caricati questa settimana ({formWeeklyInfo.startLabel} –{" "}
@@ -658,7 +632,6 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
                   </div>
                 </div>
 
-                {/* RIGA 3: SALDI DICHIARATI (OPZIONALI, AGGIORNANO CONTI) */}
                 <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-100 space-y-2">
                   <p className="text-[10px] font-black uppercase text-emerald-800 flex items-center gap-1.5">
                     <Landmark size={12} />
@@ -726,7 +699,6 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
                   </div>
                 </div>
 
-                {/* RIGA 4: TESTI LIBERI */}
                 <div className="space-y-1.5">
                   <Label
                     htmlFor="checkin-spese-settimana"
@@ -778,7 +750,7 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
                     id="checkin-note"
                     name="note"
                     rows={2}
-                    placeholder="Note libere o promemoria per il prossimo venerdì..."
+                    placeholder="Note libere o promemoria per il prossimo check-in..."
                     value={form.note}
                     onChange={(e) => setForm({ ...form, note: e.target.value })}
                     className="w-full p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 outline-none focus:ring-2 focus:ring-slate-900/10 resize-y"
@@ -800,11 +772,10 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
         </div>
       )}
 
-      {/* ELENCO DIARIO (PIÙ RECENTE IN ALTO, ESPANDIBILE) */}
       <div className="space-y-3">
         <div className="flex items-center justify-between px-1">
           <p className="text-[11px] font-black uppercase tracking-widest text-slate-400">
-            Diario dei venerdì ({diaryRows.length} righe visualizzate)
+            Diario check-in ({diaryRows.length} righe visualizzate)
           </p>
           <button
             type="button"
@@ -812,7 +783,7 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
             className="text-xs font-bold text-blue-600 hover:underline"
           >
             {showAllFuture
-              ? "Mostra solo prossimi 4 venerdì futuri"
+              ? "Mostra solo prossime 4 settimane"
               : "Mostra tutti i venerdì futuri fino a dic 2027"}
           </button>
         </div>
@@ -826,7 +797,7 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
             <Card
               key={row.iso}
               className={`border shadow-sm rounded-2xl overflow-hidden transition-all ${
-                row.isCurrent
+                row.isInCurrentWeek
                   ? "border-blue-300 bg-white ring-1 ring-blue-100"
                   : e
                   ? "border-emerald-100 bg-white"
@@ -857,9 +828,9 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
                         <Calendar size={13} className="text-slate-400" />
                         {row.dateLabel}
                       </span>
-                      {row.isCurrent && (
+                      {row.isInCurrentWeek && (
                         <Badge className="bg-blue-600 text-white text-[9px] font-black uppercase border-none">
-                          Venerdì in corso
+                          Settimana in corso
                         </Badge>
                       )}
                       {e ? (
@@ -920,7 +891,7 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
                         onClick={() => openFormForDate(row.iso)}
                         className="rounded-xl bg-slate-900 text-xs font-bold"
                       >
-                        Compila questo venerdì
+                        Compila questa data
                       </Button>
                     </div>
                   ) : (
@@ -1039,4 +1010,3 @@ export default function CheckIn({ transactions = [], settings = null, appParams 
     </div>
   );
 }
-

@@ -13,11 +13,6 @@ function getEmailLocalPart(user) {
   return String(user.email).split("@")[0].trim();
 }
 
-/**
- * Unica funzione centrale per il nome dell'utente loggato:
- * 1) legge il campo `displayName` del profilo utente;
- * 2) se è vuoto, ripiega sulla parte prima della `@` dell'email con la prima lettera maiuscola.
- */
 export function getAuthorName(user) {
   if (!user) return "Utente";
   if (user.displayName && user.displayName.trim()) {
@@ -45,22 +40,13 @@ function matchesCurrentUserAlias(rawStr, currentUser) {
   return false;
 }
 
-/**
- * Risolve in modo uniforme il nome dell'autore di qualsiasi documento o dato salvato
- * senza modificare i dati su Firebase:
- * - se il documento o il nome salvato corrisponde all'utente corrente (UID, email o username email),
- *   restituisce sempre `getAuthorName(currentUser)` (es. "Gioele", mai "Gioele.garuti" o "gioele.garuti");
- * - altrimenti formatta il nome salvato con iniziale maiuscola.
- */
 export function resolveAuthorDisplay(item, currentUser = null) {
   if (!item) return currentUser ? getAuthorName(currentUser) : "Utente";
 
-  // Se è un oggetto Firebase User
   if (typeof item.email === "string" || typeof item.displayName === "string") {
     return getAuthorName(item);
   }
 
-  // Se è una stringa diretta
   if (typeof item === "string") {
     if (matchesCurrentUserAlias(item, currentUser)) {
       return getAuthorName(currentUser);
@@ -72,7 +58,6 @@ export function resolveAuthorDisplay(item, currentUser = null) {
       : formatDisplayName(item);
   }
 
-  // Se il documento appartiene all'utente corrente (UID)
   if (
     currentUser &&
     (item.creato_da === currentUser.uid || item.userId === currentUser.uid)
@@ -96,13 +81,17 @@ export function resolveAuthorDisplay(item, currentUser = null) {
 
 function toMillis(val) {
   if (!val) return 0;
+  if (typeof val?.toDate === "function") return val.toDate().getTime();
   if (typeof val?.seconds === "number") return val.seconds * 1000;
   if (val instanceof Date) return val.getTime();
   const parsed = new Date(val).getTime();
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
-export function getLastModification(items = [], currentUser = null) {
+export function getLastModification(items = [], currentUser = null, options = {}) {
+  const { allowFuture = false } = options;
+  const maxAllowedMs = allowFuture ? Number.POSITIVE_INFINITY : Date.now() + 60_000;
+
   const list = Array.isArray(items)
     ? items.filter(Boolean)
     : [items].filter(Boolean);
@@ -112,11 +101,13 @@ export function getLastModification(items = [], currentUser = null) {
   let latestMs = 0;
 
   for (const item of list) {
-    const ms = Math.max(
+    const candidates = [
       toMillis(item.updatedAt),
       toMillis(item.createdAt),
-      toMillis(item.date)
-    );
+      toMillis(item.date),
+    ].filter((ms) => ms > 0 && ms <= maxAllowedMs);
+
+    const ms = candidates.length > 0 ? Math.max(...candidates) : 0;
     if (ms >= latestMs && ms > 0) {
       latestMs = ms;
       latest = {

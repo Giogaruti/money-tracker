@@ -1,7 +1,7 @@
-import React, { useState, useMemo, useRef } from "react";
-import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
+import React, { useState, useMemo, useRef, useEffect } from "react";
+import { userConfigDoc } from "../utils/userScope";
 import { db } from "../firebase/config";
-import { doc, setDoc, collection, writeBatch, Timestamp } from "firebase/firestore";
+import { doc, setDoc, collection, writeBatch, onSnapshot, Timestamp } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,11 @@ import {
 } from "lucide-react";
 import { getAuthorName, resolveAuthorDisplay } from "../utils/authUser";
 import { toMillis, formatIdeaDateTime } from "../utils/ideeUtils";
+import {
+  DEFAULT_IDEE_STATUSES,
+  normalizeIdeaStatuses,
+  isIdeaArchivedByMeta,
+} from "../utils/ideeStatusesUtils";
 
 export default function IdeeStato({
   ideas = [],
@@ -27,11 +32,24 @@ export default function IdeeStato({
   const user = auth.currentUser;
   const fileInputRef = useRef(null);
 
+  const [ideaStatuses, setIdeaStatuses] = useState(DEFAULT_IDEE_STATUSES);
   const [copied, setCopied] = useState(false);
   const [importing, setImporting] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
 
-  // Ultime 30 idee ordinate per ultima modifica / creazione
+  useEffect(() => {
+    if (!user) return;
+    const unsub = onSnapshot(
+      userConfigDoc(db, "settings", user.uid, "idee_statuses"),
+      (snap) => {
+        if (snap.exists() && Array.isArray(snap.data()?.items)) {
+          setIdeaStatuses(normalizeIdeaStatuses(snap.data().items));
+        }
+      }
+    );
+    return unsub;
+  }, [user]);
+
   const latest30Ideas = useMemo(() => {
     return [...ideas]
       .sort(
@@ -41,7 +59,6 @@ export default function IdeeStato({
       .slice(0, 30);
   }, [ideas]);
 
-  // Commenti più recenti (ultimi 20 da tutte le idee)
   const latestComments = useMemo(() => {
     const all = [];
     ideas.forEach((idea) => {
@@ -58,7 +75,7 @@ export default function IdeeStato({
       });
     });
     return all.sort((a, b) => b.ms - a.ms).slice(0, 20);
-  }, [ideas]);
+  }, [ideas, user]);
 
   const plainTextReport = useMemo(() => {
     const nowStr = new Date().toLocaleDateString("it-IT", {
@@ -67,15 +84,13 @@ export default function IdeeStato({
       year: "numeric",
     });
 
-    const activeCount = ideas.filter(
-      (i) => !["Fatta", "Scartata"].includes(i.stato)
-    ).length;
-    const archiveCount = ideas.length - activeCount;
+    const archiveCount = ideas.filter((i) => isIdeaArchivedByMeta(i, ideaStatuses)).length;
+    const activeCount = ideas.length - archiveCount;
 
     const lines = [
       `STATO IDEE CONDIVISE (aggiornato al ${nowStr})`,
       "================================================================",
-      `Totale idee: ${ideas.length} | Attive: ${activeCount} | Archivio (Fatte/Scartate): ${archiveCount}`,
+      `Totale idee: ${ideas.length} | Attive: ${activeCount} | Archivio: ${archiveCount}`,
       `Aree configurate: ${aree.join(", ")}`,
       "",
       `1) ULTIME ${latest30Ideas.length} IDEE (più recenti in alto)`,
@@ -104,7 +119,7 @@ export default function IdeeStato({
     ];
 
     return lines.join("\n");
-  }, [ideas, aree, latest30Ideas, latestComments]);
+  }, [ideas, aree, ideaStatuses, latest30Ideas, latestComments, user]);
 
   const handleCopyText = async () => {
     try {
@@ -118,13 +133,13 @@ export default function IdeeStato({
     }
   };
 
-  // --- ESPORTA JSON ---
   const handleExportJson = () => {
     const payload = {
       app: "MyWealth-Idee",
       version: 1,
       exportedAt: new Date().toISOString(),
       aree,
+      statuses: ideaStatuses,
       ideas,
     };
 
@@ -142,7 +157,6 @@ export default function IdeeStato({
     toast.success("Backup JSON Idee esportato!");
   };
 
-  // --- IMPORTA JSON ---
   const handleImportJsonFile = async (e) => {
     const file = e.target.files?.[0];
     if (!file || !user) return;
@@ -175,7 +189,8 @@ export default function IdeeStato({
           userConfigDoc(db, "idee_config", user.uid),
           {
             aree: parsed.aree,
-            creato_da: user.uid, autore_nome: author,
+            creato_da: user.uid,
+            autore_nome: author,
             updatedAt: now,
           },
           { merge: true }
@@ -329,4 +344,3 @@ export default function IdeeStato({
     </div>
   );
 }
-

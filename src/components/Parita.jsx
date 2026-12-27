@@ -1,14 +1,8 @@
+
 import React, { useState, useEffect, useMemo } from "react";
-import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
+import { userQuery, userConfigDoc } from "../utils/userScope";
 import { db } from "../firebase/config";
-import {
-  doc,
-  setDoc,
-  collection,
-  query,
-  onSnapshot,
-  Timestamp,
-} from "firebase/firestore";
+import { doc, setDoc, onSnapshot, Timestamp } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -33,14 +27,15 @@ import {
   History,
 } from "lucide-react";
 import { getAuthorName } from "../utils/authUser";
-import { formatCurrency,
+import {
+  formatPeriodMonthLabel,
   getMonthlyBudget,
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
   computeMonthlyBudgetStatus,
+  getBudgetMonthForDate,
   getLinkedRefundsMap,
-  getNetExpenseAmount,
 } from "../utils/financeUtils";
 import { areDescriptionsSimilar } from "../utils/duplicateUtils";
 import {
@@ -48,7 +43,25 @@ import {
   computePianoProjection,
   formatEuro,
 } from "../utils/pianoUtils";
+import {
+  getBudgetLiberoForMonth,
+  getCurrentMonthKey,
+  mergeAppParamsWithDefaults,
+} from "../utils/appParamsUtils";
 import LastUpdatedBar from "./LastUpdatedBar";
+
+function parseMonthKey(monthKey) {
+  const m = String(monthKey || "").match(/^(\d{4})-(\d{2})$/);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const monthIdx = Number(m[2]) - 1;
+  if (!year || monthIdx < 0 || monthIdx > 11) return null;
+  return {
+    year,
+    monthIdx,
+    label: formatPeriodMonthLabel(new Date(year, monthIdx, 1)),
+  };
+}
 
 function parseSheetNumber(raw) {
   if (raw === undefined || raw === null) return null;
@@ -98,16 +111,45 @@ function isSubscriptionChargedInMonth(sub, monthExpenses) {
   return false;
 }
 
-export default function Parita({ transactions = [], settings = null }) {
+function computePendingRenewalsReserve(subscriptions, transactions, year, monthIdx) {
+  const monthExpenses = transactions.filter((t) => {
+    if (isInternalTransfer(t)) return false;
+    if (getTransactionTipo(t) !== "uscita") return false;
+    const d = getTransactionDate(t);
+    return d.getFullYear() === year && d.getMonth() === monthIdx;
+  });
+
+  const pendingSubs = subscriptions.filter((sub) => {
+    if (!isSubscriptionActiveInMonth(sub, year, monthIdx)) return false;
+    return !isSubscriptionChargedInMonth(sub, monthExpenses);
+  });
+
+  return (
+    Math.round(
+      (pendingSubs.reduce((sum, sub) => {
+        const monthly =
+          sub.cycle === "annuale"
+            ? Number(sub.amount || 0) / 12
+            : Number(sub.amount || 0);
+        return sum + monthly;
+      }, 0) +
+        Number.EPSILON) *
+        100
+    ) / 100
+  );
+}
+
+export default function Parita({ transactions = [], settings = null, appParams: propAppParams = null }) {
   const [piano, setPiano] = useState(null);
   const [accounts, setAccounts] = useState([]);
   const [subscriptions, setSubscriptions] = useState([]);
+  const [localAppParams, setLocalAppParams] = useState(null);
   const [sheetValues, setSheetValues] = useState({
-    spese_nov_2026: "",
-    deposito_lug_2027: "",
-    etf_lug_2027: "",
+    spese_periodo: "",
+    deposito_fine_piano: "",
+    etf_fine_piano: "",
     budget_libero: "",
-    rinnovi_nov_2026: "",
+    rinnovi_riserva: "",
   });
   const [checksHistory, setChecksHistory] = useState([]);
   const [paritaMeta, setParitaMeta] = useState(null);
@@ -115,6 +157,10 @@ export default function Parita({ transactions = [], settings = null }) {
 
   const auth = getAuth();
   const user = auth.currentUser;
+  const effectiveAppParams = useMemo(
+    () => mergeAppParamsWithDefaults(propAppParams || localAppParams),
+    [propAppParams, localAppParams]
+  );
   const refundsMap = useMemo(() => getLinkedRefundsMap(transactions), [transactions]);
 
   useEffect(() => {
@@ -144,12 +190,24 @@ export default function Parita({ transactions = [], settings = null }) {
       setSubscriptions(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
     });
 
+    const unsubParams = onSnapshot(userConfigDoc(db, "settings", user.uid, "app_params"), (snap) => {
+      setLocalAppParams(snap.exists() ? snap.data() : null);
+    });
+
     const unsubParita = onSnapshot(userConfigDoc(db, "settings", user.uid, "parita_foglio"), (snap) => {
       if (snap.exists()) {
         const data = snap.data();
         setParitaMeta(data);
         if (data.sheetValues) {
-          setSheetValues((prev) => ({ ...prev, ...data.sheetValues }));
+          const sv = data.sheetValues;
+          setSheetValues((prev) => ({
+            ...prev,
+            spese_periodo: sv.spese_periodo ?? sv.spese_nov_2026 ?? "",
+            deposito_fine_piano: sv.deposito_fine_piano ?? sv.deposito_lug_2027 ?? "",
+            etf_fine_piano: sv.etf_fine_piano ?? sv.etf_lug_2027 ?? "",
+            budget_libero: sv.budget_libero ?? "",
+            rinnovi_riserva: sv.rinnovi_riserva ?? sv.rinnovi_nov_2026 ?? "",
+          }));
         }
         if (Array.isArray(data.checksHistory)) {
           setChecksHistory(data.checksHistory);
@@ -161,6 +219,7 @@ export default function Parita({ transactions = [], settings = null }) {
       unsubPiano();
       unsubAccounts();
       unsubSubs();
+      unsubParams();
       unsubParita();
     };
   }, [user]);
@@ -181,108 +240,115 @@ export default function Parita({ transactions = [], settings = null }) {
   );
 
   const projection = useMemo(
-    () => computePianoProjection(piano, latestDepositSnapshot),
-    [piano, latestDepositSnapshot]
+    () => computePianoProjection(piano, latestDepositSnapshot, effectiveAppParams),
+    [piano, latestDepositSnapshot, effectiveAppParams]
   );
 
-  // Calcolo dei 5 valori dell'app
+  const activePeriod = useMemo(
+    () => getBudgetMonthForDate(new Date(), transactions, effectiveAppParams),
+    [transactions, effectiveAppParams]
+  );
+
+  const endMonthInfo = useMemo(() => {
+    const endKey = effectiveAppParams?.risparmio?.meseFinaleProiezione?.valore || "";
+    return parseMonthKey(endKey) || {
+      year: activePeriod.year,
+      monthIdx: activePeriod.monthIdx,
+      label: projection.endMonthLabel || "da definire",
+    };
+  }, [effectiveAppParams, activePeriod, projection.endMonthLabel]);
+
   const computedMetrics = useMemo(() => {
-    // 1. Spese di vita di novembre 2026 (year = 2026, monthIdx = 10) — fonte unica di verità
-    const speseNov2026 = computeMonthlyBudgetStatus(
+    const periodStatus = computeMonthlyBudgetStatus(
       transactions,
       settings,
-      null,
-      2026,
-      10
-    ).spent;
+      effectiveAppParams,
+      activePeriod.year,
+      activePeriod.monthIdx
+    );
 
-    // 5. Rinnovi da riservare di novembre 2026
-    const nov2026AllExpenses = transactions.filter((t) => {
-      if (isInternalTransfer(t)) return false;
-      if (getTransactionTipo(t) !== "uscita") return false;
-      const d = getTransactionDate(t);
-      return d.getFullYear() === 2026 && d.getMonth() === 10;
-    });
-    const pendingNovRenewals = subscriptions.filter((sub) => {
-      if (!isSubscriptionActiveInMonth(sub, 2026, 10)) return false;
-      return !isSubscriptionChargedInMonth(sub, nov2026AllExpenses);
-    });
-    const rinnoviNov2026 =
-      Math.round(
-        (pendingNovRenewals.reduce((sum, sub) => {
-          const monthly =
-            sub.cycle === "annuale"
-              ? Number(sub.amount || 0) / 12
-              : Number(sub.amount || 0);
-          return sum + monthly;
-        }, 0) +
-          Number.EPSILON) *
-          100
-      ) / 100;
+    const budgetInfo = getBudgetLiberoForMonth(
+      effectiveAppParams,
+      activePeriod.monthKey || getCurrentMonthKey()
+    );
+    const budgetLibero =
+      budgetInfo.effettivo !== null
+        ? budgetInfo.effettivo
+        : getMonthlyBudget(settings, effectiveAppParams, activePeriod.monthKey);
+
+    const reserveCurrent = computePendingRenewalsReserve(
+      subscriptions,
+      transactions,
+      activePeriod.year,
+      activePeriod.monthIdx
+    );
 
     return {
-      spese_nov_2026: speseNov2026,
-      deposito_lug_2027: projection.finalDeposit,
-      etf_lug_2027: projection.finalEtf,
-      budget_libero: piano ? projection.budgetLibero : getMonthlyBudget(settings),
-      rinnovi_nov_2026: rinnoviNov2026,
+      spese_periodo: periodStatus.spent,
+      deposito_fine_piano: projection.finalDeposit,
+      etf_fine_piano: projection.finalEtf,
+      budget_libero: budgetLibero,
+      rinnovi_riserva: reserveCurrent,
+      periodLabel: formatPeriodMonthLabel(activePeriod.endDate),
+      periodRange: activePeriod.shortRange,
     };
-  }, [transactions, subscriptions, refundsMap, projection, piano, settings]);
+  }, [transactions, settings, effectiveAppParams, activePeriod, subscriptions, refundsMap, projection]);
 
   const rows = useMemo(() => {
     const defs = [
       {
-        key: "spese_nov_2026",
-        label: "Spese di vita di novembre 2026",
+        key: "spese_periodo",
+        label: `Spese di vita (${computedMetrics.periodLabel} • ${computedMetrics.periodRange})`,
         hint: "Uscite con conta_nel_budget = Sì, nette dei rimborsi",
       },
       {
-        key: "deposito_lug_2027",
-        label: "Deposito a fine luglio 2027",
+        key: "deposito_fine_piano",
+        label: `Deposito a fine ${endMonthInfo.label}`,
         hint: "Proiezione conto deposito (#/piano)",
       },
       {
-        key: "etf_lug_2027",
-        label: "ETF versati a luglio 2027",
-        hint: "Capitale versato fino a nov 2026 + 8 mesi di PAC",
+        key: "etf_fine_piano",
+        label: `ETF versati a ${endMonthInfo.label}`,
+        hint: "Capitale versato fino a novembre 2026 + PAC mensili",
       },
       {
         key: "budget_libero",
         label: "Budget libero mensile",
-        hint: "Stipendio − PAC − Versamento deposito",
+        hint: "Stipendio − PAC − Versamento deposito (stessa funzione di Piano/Budget)",
       },
       {
-        key: "rinnovi_nov_2026",
-        label: "Rinnovi da riservare di novembre",
-        hint: "Voci in Fissi attive a novembre 2026 non ancora addebitate",
+        key: "rinnovi_riserva",
+        label: `Rinnovi da riservare (${computedMetrics.periodLabel})`,
+        hint: "Stesso calcolo della pagina Fissi per il periodo in corso",
       },
     ];
 
     return defs.map((def) => {
-      const appVal = Number(computedMetrics[def.key] || 0);
+      const appVal = computedMetrics[def.key];
+      const numericAppVal = appVal !== null && appVal !== undefined ? Number(appVal) : 0;
       const rawSheet = sheetValues[def.key] ?? "";
       const sheetVal = parseSheetNumber(rawSheet);
       const diff =
-        sheetVal !== null
-          ? Math.round((appVal - sheetVal + Number.EPSILON) * 100) / 100
+        sheetVal !== null && appVal !== null && appVal !== undefined
+          ? Math.round((numericAppVal - sheetVal + Number.EPSILON) * 100) / 100
           : null;
       const isOk = diff !== null && Math.abs(diff) < 1;
 
       return {
         ...def,
         appVal,
+        numericAppVal,
         rawSheet,
         sheetVal,
         diff,
         status: diff === null ? "pending" : isOk ? "ok" : "mismatch",
       };
     });
-  }, [computedMetrics, sheetValues]);
+  }, [computedMetrics, endMonthInfo.label, sheetValues]);
 
   const allOkNow = rows.every((r) => r.status === "ok");
   const okCount = rows.filter((r) => r.status === "ok").length;
 
-  // Conta quanti controlli consecutivi sono stati tutti OK
   const consecutiveOkChecks = useMemo(() => {
     let count = 0;
     for (const item of checksHistory) {
@@ -313,7 +379,8 @@ export default function Parita({ transactions = [], settings = null }) {
         {
           sheetValues,
           checksHistory: nextHistory,
-          creato_da: user.uid, autore_nome: author,
+          creato_da: user.uid,
+          autore_nome: author,
           updatedAt: now,
         },
         { merge: true }
@@ -334,7 +401,6 @@ export default function Parita({ transactions = [], settings = null }) {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500 pb-20">
-      {/* HEADER */}
       <header className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
         <div>
           <div className="flex items-center gap-2">
@@ -361,7 +427,6 @@ export default function Parita({ transactions = [], settings = null }) {
         </Button>
       </header>
 
-      {/* BANNER STATO PENSIONAMENTO FOGLIO */}
       <Card
         className={`border-none shadow-xl rounded-[2rem] ${
           consecutiveOkChecks >= 2
@@ -417,7 +482,6 @@ export default function Parita({ transactions = [], settings = null }) {
         </CardContent>
       </Card>
 
-      {/* TABELLA DI CONFRONTO */}
       <Card className="border-none shadow-xl rounded-[2.5rem] bg-white overflow-hidden">
         <CardHeader className="pb-3">
           <CardTitle className="text-lg font-black text-slate-900">
@@ -453,7 +517,9 @@ export default function Parita({ transactions = [], settings = null }) {
                     <p className="text-[10px] text-slate-400 font-medium">{row.hint}</p>
                   </TableCell>
                   <TableCell className="text-right text-sm font-black text-slate-900">
-                    {formatEuro(row.appVal)}
+                    {row.appVal === null || row.appVal === undefined
+                      ? "da definire"
+                      : formatEuro(row.numericAppVal)}
                   </TableCell>
                   <TableCell className="text-right">
                     <Input
@@ -508,7 +574,6 @@ export default function Parita({ transactions = [], settings = null }) {
         </CardContent>
       </Card>
 
-      {/* STORICO CONTROLLI SETTIMANALI */}
       {checksHistory.length > 0 && (
         <Card className="border-none shadow-lg rounded-[2rem] bg-white">
           <CardHeader className="pb-2">
@@ -551,4 +616,3 @@ export default function Parita({ transactions = [], settings = null }) {
     </div>
   );
 }
-

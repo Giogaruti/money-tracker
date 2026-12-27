@@ -11,7 +11,7 @@ export default function LastUpdatedBar({ items }) {
     return (
       <div className="flex items-center gap-1.5 text-xs font-medium text-slate-400">
         <Clock size={13} />
-        <span>Nessuna modifica registrata</span>
+        <span>Nessuna modifica recente</span>
       </div>
     );
   }

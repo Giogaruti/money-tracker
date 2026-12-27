@@ -1,5 +1,6 @@
+
 import React, { useState, useEffect, useRef } from 'react';
-import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
+import { userConfigDoc } from "../utils/userScope";
 import { db } from '../firebase/config';
 import { doc, getDoc, setDoc, Timestamp } from 'firebase/firestore';
 import { getAuth, updateProfile } from 'firebase/auth';
@@ -91,26 +92,28 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
   useEffect(() => {
     if (!userId) return;
     const fetchSettings = async () => {
-      const sharedSnap = await getDoc(userConfigDoc(db, "settings", activeUser?.uid || userId, "shared"));
+      const uid = activeUser?.uid || userId;
+      const stripLegacyBudget = (data) => {
+        const { monthlyBudget: _deprecatedBudget, ...rest } = data || {};
+        return rest;
+      };
+      const sharedSnap = await getDoc(userConfigDoc(db, "settings", uid, "shared"));
       if (sharedSnap.exists()) {
         setSettings({
-          monthlyBudget: '',
           accounts: DEFAULT_ACCOUNTS,
           showExtraWidgets: false,
-          ...sharedSnap.data(),
+          ...stripLegacyBudget(sharedSnap.data()),
         });
       } else {
         const legacySnap = await getDoc(doc(db, "settings", userId));
         if (legacySnap.exists()) {
           setSettings({
-            monthlyBudget: '',
             accounts: DEFAULT_ACCOUNTS,
             showExtraWidgets: false,
-            ...legacySnap.data(),
+            ...stripLegacyBudget(legacySnap.data()),
           });
         } else {
           setSettings({
-            monthlyBudget: '',
             accounts: DEFAULT_ACCOUNTS,
             happinessCategories: ['shopping', 'svago'],
             votoSoglie: { S: 0, A: 0.8, B: 1.2 },
@@ -119,7 +122,7 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
         }
       }
 
-      const migSnap = await getDoc(userConfigDoc(db, "settings", activeUser?.uid || userId, "migration_step4"));
+      const migSnap = await getDoc(userConfigDoc(db, "settings", uid, "migration_step4"));
       if (migSnap.exists()) {
         setMigrationReport(migSnap.data());
       }
@@ -131,8 +134,6 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
 
   const saveSettings = async () => {
     try {
-      // Il budget mensile è gestito esclusivamente in Parametri dell'App -> Budget (app_params).
-      // Non sovrascriviamo eventuali campi legacy su settings/shared.
       const { monthlyBudget: _deprecatedBudget, ...restSettings } = settings || {};
       const payload = {
         ...restSettings,
@@ -145,7 +146,7 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
         updatedAt: Timestamp.now(),
       };
       await setDoc(userConfigDoc(db, "settings", activeUser?.uid || userId, "shared"), payload, { merge: true });
-      setSettings((prev) => ({ ...prev, ...payload }));
+      setSettings(payload);
       toast.success("Impostazioni salvate!", {
         description: "Conti e preferenze aggiornati in tutta l'app.",
       });
@@ -194,7 +195,6 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
     }
   };
 
-  // --- ESPORTA TUTTO (JSON completo + CSV movimenti) ---
   const handleExportAll = async () => {
     setExporting(true);
     try {
@@ -210,7 +210,6 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
     }
   };
 
-  // --- IMPORTA JSON (anteprima + conferma) ---
   const handleSelectBackupFile = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -267,7 +266,6 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
         </Button>
       </header>
 
-      {/* PROFILO UTENTE: NOME VISUALIZZATO */}
       <Card
         id="settings-profile-card"
         data-testid="settings-profile-card"
@@ -338,7 +336,6 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
 
       <ImpostazioniParametri user={activeUser} />
 
-      {/* ELENCO CONTI MODIFICABILE (il Budget Mensile è gestito solo in Parametri dell'App -> Budget) */}
       <Card className="border-none shadow-xl rounded-[2.5rem]">
           <CardHeader className="flex flex-row items-center gap-3 pb-2">
             <div className="p-2 bg-emerald-50 text-emerald-600 rounded-xl"><Wallet size={20} /></div>
@@ -382,7 +379,6 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
           </CardContent>
         </Card>
 
-      {/* BACKUP: ESPORTA TUTTO & IMPORTA JSON (STEP 16) */}
       <Card className="border-none shadow-xl rounded-[2.5rem] bg-white">
         <CardHeader className="pb-3">
           <CardTitle className="text-lg font-black text-slate-900 flex items-center gap-2">
@@ -427,7 +423,6 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
             </Button>
           </div>
 
-          {/* ANTEPRIMA E CONFERMA RIPRISTINO JSON */}
           {importPreview && (
             <div className="p-5 rounded-2xl bg-amber-50 border-2 border-amber-200 space-y-3 animate-in fade-in duration-200">
               <div className="flex items-start gap-2.5">
@@ -493,7 +488,6 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
         </CardContent>
       </Card>
 
-      {/* VERIFICA MIGRAZIONE STEP 4 */}
       <Card className="border-none shadow-xl rounded-[2.5rem] bg-white">
         <CardHeader className="flex flex-row items-center justify-between gap-3 pb-2">
           <div className="flex items-center gap-3">
@@ -552,7 +546,6 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
         </CardContent>
       </Card>
 
-      {/* VOCE CHIUSA "EXTRA" */}
       <div className="bg-white rounded-[2.5rem] shadow-xl border border-slate-100 overflow-hidden">
         <button
           type="button"
@@ -653,30 +646,30 @@ export default function Settings({ userId, user, onOpenTab, onProfileUpdated, tr
                   (Media ideale = Budget / 30 giorni)
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-                  <SogliaInput 
-                    label="Voto S (In attivo)" 
-                    desc="Prendi S se spendi meno di:" 
+                  <SogliaInput
+                    label="Voto S (In attivo)"
+                    desc="Prendi S se spendi meno di:"
                     val={settings.votoSoglie.S}
                     unit="€"
                     onChange={(v) => setSettings({ ...settings, votoSoglie: { ...settings.votoSoglie, S: v } })}
                   />
-                  <SogliaInput 
-                    label="Voto A (Ottimo)" 
-                    desc="Moltiplicatore media (es 0.8):" 
+                  <SogliaInput
+                    label="Voto A (Ottimo)"
+                    desc="Moltiplicatore media (es 0.8):"
                     val={settings.votoSoglie.A}
                     unit="x"
                     onChange={(v) => setSettings({ ...settings, votoSoglie: { ...settings.votoSoglie, A: v } })}
                   />
-                  <SogliaInput 
-                    label="Voto B (Buono)" 
-                    desc="Moltiplicatore media (es 1.2):" 
+                  <SogliaInput
+                    label="Voto B (Buono)"
+                    desc="Moltiplicatore media (es 1.2):"
                     val={settings.votoSoglie.B}
                     unit="x"
                     onChange={(v) => setSettings({ ...settings, votoSoglie: { ...settings.votoSoglie, B: v } })}
                   />
-                  <SogliaInput 
-                    label="Voto C (Allarme)" 
-                    desc="Limite critico (es. 1.5):" 
+                  <SogliaInput
+                    label="Voto C (Allarme)"
+                    desc="Limite critico (es. 1.5):"
                     val={settings.votoSoglie.C || 1.5}
                     unit="x"
                     onChange={(v) => setSettings({ ...settings, votoSoglie: { ...settings.votoSoglie, C: v } })}
@@ -697,9 +690,9 @@ function SogliaInput({ label, desc, val, unit, onChange }) {
       <Label className="text-xs font-black uppercase text-slate-900">{label}</Label>
       <p className="text-[10px] text-slate-500 font-bold leading-tight">{desc}</p>
       <div className="relative">
-        <Input 
+        <Input
           type="number" step="0.1"
-          value={val} 
+          value={val}
           onChange={(e) => onChange(parseFloat(e.target.value))}
           className="rounded-xl border-none font-bold pr-8"
         />

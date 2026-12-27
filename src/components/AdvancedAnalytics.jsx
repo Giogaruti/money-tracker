@@ -1,17 +1,17 @@
+
 import React, { useState, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { 
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, 
+import {
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer,
   PieChart, Pie, Cell, LineChart, Line, Legend,
-  RadarChart, PolarGrid, PolarAngleAxis, Radar, 
-  RadialBarChart, RadialBar, 
-  ScatterChart, Scatter, ZAxis 
+  RadarChart, PolarGrid, PolarAngleAxis, Radar,
+  RadialBarChart, RadialBar,
+  ScatterChart, Scatter, ZAxis
 } from "recharts";
 import { Activity, PieChart as PieIcon, TrendingUp, Palmtree, Target, Radar as RadarIcon, Sparkles } from "lucide-react";
 import LastUpdatedBar from "./LastUpdatedBar";
-import { formatCurrency,
-  getMonthlyBudget,
+import {
   getTransactionDate,
   getTransactionTipo,
   isInternalTransfer,
@@ -24,7 +24,6 @@ const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899"
 
 export default function AdvancedAnalytics({ transactions, settings, appParams = null }) {
   const [selectedMonth, setSelectedMonth] = useState(`${new Date().getMonth()}-${new Date().getFullYear()}`);
-  const budgetLimit = getMonthlyBudget(settings);
   const showExtraWidgets = Boolean(settings?.showExtraWidgets);
 
   const refundsMap = useMemo(() => getLinkedRefundsMap(transactions), [transactions]);
@@ -161,23 +160,28 @@ export default function AdvancedAnalytics({ transactions, settings, appParams = 
     return days;
   }, [currentMonthExpenses, refundsMap]);
 
-  // 6. TERMOMETRO BUDGET (fonte unica `computeMonthlyBudgetStatus`, al netto di tutti i rimborsi)
-  const radialData = useMemo(() => {
+  // 6. TERMOMETRO BUDGET (unica fonte: appParams via computeMonthlyBudgetStatus)
+  const budgetGauge = useMemo(() => {
     const [mIdx, yr] = selectedMonth.split("-").map(Number);
     const status = computeMonthlyBudgetStatus(transactions, settings, appParams, yr, mIdx, { useSalaryPeriod: false });
     const totalSpent = status.spent;
-    const effectiveBudget = status.budget ?? budgetLimit ?? 0;
-    const percentage = effectiveBudget > 0 ? Math.min((totalSpent / effectiveBudget) * 100, 100) : 0;
+    const effectiveBudget = status.budget;
+    const hasBudget = effectiveBudget !== null && Number.isFinite(effectiveBudget) && effectiveBudget > 0;
+    const percentage = hasBudget ? Math.min((totalSpent / effectiveBudget) * 100, 100) : 0;
 
     let fill = "#10b981";
     if (percentage > 50) fill = "#f59e0b";
     if (percentage > 80) fill = "#ef4444";
 
-    return [
-      { name: "Budget", value: effectiveBudget, fill: "#f1f5f9" },
-      { name: "Speso", value: Number(totalSpent.toFixed(2)), fill: fill },
-    ];
-  }, [transactions, settings, appParams, selectedMonth, budgetLimit]);
+    return {
+      spent: Number(totalSpent.toFixed(2)),
+      budget: hasBudget ? effectiveBudget : null,
+      radialData: [
+        { name: "Budget", value: hasBudget ? effectiveBudget : 1, fill: "#f1f5f9" },
+        { name: "Speso", value: Number(totalSpent.toFixed(2)), fill },
+      ],
+    };
+  }, [transactions, settings, appParams, selectedMonth]);
 
   // 7. COSTELLAZIONE ACQUISTI (EXTRA)
   const scatterData = useMemo(() => {
@@ -198,7 +202,7 @@ export default function AdvancedAnalytics({ transactions, settings, appParams = 
 
   return (
     <div className="w-full space-y-8 pb-20 px-2 animate-in fade-in duration-500">
-      
+
       {/* HEADER E FILTRO */}
       <header className="flex flex-col md:flex-row justify-between items-center gap-4 bg-white p-6 rounded-[2.5rem] shadow-sm border border-slate-100">
         <div>
@@ -220,7 +224,7 @@ export default function AdvancedAnalytics({ transactions, settings, appParams = 
 
       {/* METRICHE ESSENZIALI */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        
+
         <Card className="border-none shadow-xl rounded-[2rem] bg-white">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
@@ -316,7 +320,7 @@ export default function AdvancedAnalytics({ transactions, settings, appParams = 
 
       {/* METRICHE AVANZATE */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
-        
+
         <Card className="border-none shadow-xl rounded-[2rem] bg-white">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-black uppercase tracking-widest flex items-center gap-2 text-slate-400">
@@ -343,10 +347,10 @@ export default function AdvancedAnalytics({ transactions, settings, appParams = 
           </CardHeader>
           <CardContent className="h-72 pt-4 flex flex-col items-center justify-center relative">
             <ResponsiveContainer width="100%" height="100%">
-              <RadialBarChart 
-                cx="50%" cy="50%" 
-                innerRadius="60%" outerRadius="100%" 
-                barSize={20} data={radialData} 
+              <RadialBarChart
+                cx="50%" cy="50%"
+                innerRadius="60%" outerRadius="100%"
+                barSize={20} data={budgetGauge.radialData}
                 startAngle={180} endAngle={0}
               >
                 <RadialBar minAngle={15} background clockWise dataKey="value" cornerRadius={10} />
@@ -354,8 +358,10 @@ export default function AdvancedAnalytics({ transactions, settings, appParams = 
               </RadialBarChart>
             </ResponsiveContainer>
             <div className="absolute top-[60%] left-1/2 -translate-x-1/2 -translate-y-1/2 text-center">
-              <p className="text-3xl font-black text-slate-900">€ {radialData[1].value.toFixed(2)}</p>
-              <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-1">su € {budgetLimit}</p>
+              <p className="text-3xl font-black text-slate-900">€ {budgetGauge.spent.toFixed(2)}</p>
+              <p className="text-[10px] text-slate-500 font-bold uppercase tracking-widest mt-1">
+                {budgetGauge.budget !== null ? `su € ${budgetGauge.budget}` : "su —"}
+              </p>
             </div>
           </CardContent>
         </Card>
@@ -375,8 +381,8 @@ export default function AdvancedAnalytics({ transactions, settings, appParams = 
                   <XAxis type="number" dataKey="giorno" name="Giorno" domain={[1, 31]} tickCount={10} axisLine={false} tickLine={false} tick={{ fontSize: 12, fontWeight: "bold" }} label={{ value: "Giorno del mese", position: "insideBottom", offset: -10, fontSize: 12, fill: "#94a3b8" }} />
                   <YAxis type="number" dataKey="categoriaNum" name="Cat" domain={[0, 8]} hide />
                   <ZAxis type="number" dataKey="importo" range={[50, 800]} name="Importo" />
-                  <RechartsTooltip 
-                    cursor={{ strokeDasharray: "3 3" }} 
+                  <RechartsTooltip
+                    cursor={{ strokeDasharray: "3 3" }}
                     content={({ active, payload }) => {
                       if (active && payload && payload.length) {
                         const data = payload[0].payload;
@@ -389,7 +395,7 @@ export default function AdvancedAnalytics({ transactions, settings, appParams = 
                         );
                       }
                       return null;
-                    }} 
+                    }}
                   />
                   <Scatter data={scatterData} fill="#ec4899" fillOpacity={0.6} />
                 </ScatterChart>
@@ -402,4 +408,3 @@ export default function AdvancedAnalytics({ transactions, settings, appParams = 
     </div>
   );
 }
-

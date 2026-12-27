@@ -96,7 +96,6 @@ export default function ImpostazioniParametri({ user }) {
     }
   };
 
-  // Helper generico per aggiornare un parametro semplice (gruppo.chiave.campo)
   const updateField = (group, key, field, value) => {
     setParams((prev) => ({
       ...prev,
@@ -142,7 +141,6 @@ export default function ImpostazioniParametri({ user }) {
 
   return (
     <div className="space-y-5">
-      {/* HEADER PARAMETRI + SALVA */}
       <Card className="border-none shadow-xl rounded-[2.5rem] bg-slate-900 text-white">
         <CardContent className="p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div className="space-y-1">
@@ -176,7 +174,6 @@ export default function ImpostazioniParametri({ user }) {
         </CardContent>
       </Card>
 
-      {/* CONFERMA VISIBILE DOPO IL SALVATAGGIO */}
       {saveConfirmation && (
         <div
           id="impostazioni-save-confirmation"
@@ -189,7 +186,6 @@ export default function ImpostazioniParametri({ user }) {
         </div>
       )}
 
-      {/* BARRA 6 GRUPPI */}
       <div className="flex flex-wrap gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-100 shadow-sm">
         {GROUPS.map((g) => {
           const Icon = g.icon;
@@ -213,9 +209,7 @@ export default function ImpostazioniParametri({ user }) {
         })}
       </div>
 
-      {/* ================================================================= */}
-      {/* GRUPPO 1: STIPENDIO E MENSILITÀ                                   */}
-      {/* ================================================================= */}
+      {/* GRUPPO 1: STIPENDIO E MENSILITÀ */}
       {activeGroup === "stipendio" && (
         <Card className="border-none shadow-xl rounded-[2.5rem] bg-white">
           <CardHeader className="pb-2">
@@ -233,7 +227,6 @@ export default function ImpostazioniParametri({ user }) {
               onReset={() => resetField("stipendio", "stipendioNetto")}
             />
 
-            {/* LISTA MENSILITÀ EXTRA (13ESIMA, 14ESIMA, ECC.) */}
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-3">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <div>
@@ -241,7 +234,7 @@ export default function ImpostazioniParametri({ user }) {
                     Mensilità extra (lista modificabile)
                   </p>
                   <p className="text-[11px] text-slate-500">
-                    Aggiungi, modifica o rimuovi 13esima, 14esima, premi o bonus con data e ripartizione.
+                    Attiva la ricorrenza annuale per 13esima/14esima; lascia disattivata per eccezioni o premi una tantum.
                   </p>
                 </div>
                 <div className="flex gap-1.5">
@@ -270,6 +263,9 @@ export default function ImpostazioniParametri({ user }) {
                               nome: "Nuova mensilità",
                               importo: 0,
                               data: "",
+                              ricorrenzaAnnuale: false,
+                              giorno: 15,
+                              mese: 12,
                               quotaDeposito: 0,
                               quotaRegaliSfizi: 0,
                               nota: "",
@@ -286,120 +282,212 @@ export default function ImpostazioniParametri({ user }) {
               </div>
 
               <div className="space-y-3">
-                {params.stipendio.mensilitaExtra.map((item, idx) => (
-                  <div
-                    key={item.id || idx}
-                    className="p-3.5 rounded-2xl bg-white border border-slate-200 space-y-2.5"
-                  >
-                    <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
-                      <div>
-                        <Label className="text-[9px] font-black uppercase text-slate-400">Nome</Label>
-                        <Input
-                          id={`param-extra-nome-${idx}`}
-                          value={item.nome}
-                          onChange={(e) => {
-                            const next = [...params.stipendio.mensilitaExtra];
-                            next[idx] = { ...next[idx], nome: e.target.value };
-                            setParams((p) => ({ ...p, stipendio: { ...p.stipendio, mensilitaExtra: next } }));
-                          }}
-                          className="h-9 bg-slate-50 border-none rounded-xl text-xs font-bold mt-0.5"
-                        />
+                {params.stipendio.mensilitaExtra.map((item, idx) => {
+                  const isRecurring = Boolean(item.ricorrenzaAnnuale);
+                  const derivedDay =
+                    item.giorno ||
+                    (item.data && /^\d{4}-\d{2}-\d{2}$/.test(item.data)
+                      ? Number(item.data.slice(8, 10))
+                      : 15);
+                  const derivedMonth =
+                    item.mese ||
+                    (item.data && /^\d{4}-\d{2}-\d{2}$/.test(item.data)
+                      ? Number(item.data.slice(5, 7))
+                      : 12);
+
+                  return (
+                    <div
+                      key={item.id || idx}
+                      className="p-3.5 rounded-2xl bg-white border border-slate-200 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-slate-100">
+                        <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                          <input
+                            id={`param-extra-ricorrente-${idx}`}
+                            type="checkbox"
+                            checked={isRecurring}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              const next = [...params.stipendio.mensilitaExtra];
+                              next[idx] = {
+                                ...next[idx],
+                                ricorrenzaAnnuale: checked,
+                                giorno: derivedDay,
+                                mese: derivedMonth,
+                              };
+                              setParams((p) => ({
+                                ...p,
+                                stipendio: { ...p.stipendio, mensilitaExtra: next },
+                              }));
+                            }}
+                            className="h-4 w-4 accent-emerald-600 rounded"
+                          />
+                          Ricorrenza annuale (ogni anno in tutta la proiezione)
+                        </label>
+                        {isRecurring ? (
+                          <Badge className="bg-emerald-100 text-emerald-800 border-none text-[9px] font-black uppercase">
+                            Ogni anno il {String(derivedDay).padStart(2, "0")}/{String(derivedMonth).padStart(2, "0")}
+                          </Badge>
+                        ) : (
+                          <Badge className="bg-slate-100 text-slate-600 border-none text-[9px] font-black uppercase">
+                            Voce singola / Eccezione
+                          </Badge>
+                        )}
                       </div>
-                      <div>
-                        <Label className="text-[9px] font-black uppercase text-slate-400">Importo (EUR)</Label>
-                        <Input
-                          id={`param-extra-importo-${idx}`}
-                          type="number"
-                          step="1"
-                          value={item.importo}
-                          onChange={(e) => {
-                            const next = [...params.stipendio.mensilitaExtra];
-                            next[idx] = { ...next[idx], importo: parseFloat(e.target.value) || 0 };
-                            setParams((p) => ({ ...p, stipendio: { ...p.stipendio, mensilitaExtra: next } }));
-                          }}
-                          className="h-9 bg-slate-50 border-none rounded-xl text-xs font-black mt-0.5"
-                        />
+
+                      <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                        <div>
+                          <Label className="text-[9px] font-black uppercase text-slate-400">Nome</Label>
+                          <Input
+                            id={`param-extra-nome-${idx}`}
+                            value={item.nome}
+                            onChange={(e) => {
+                              const next = [...params.stipendio.mensilitaExtra];
+                              next[idx] = { ...next[idx], nome: e.target.value };
+                              setParams((p) => ({ ...p, stipendio: { ...p.stipendio, mensilitaExtra: next } }));
+                            }}
+                            className="h-9 bg-slate-50 border-none rounded-xl text-xs font-bold mt-0.5"
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-[9px] font-black uppercase text-slate-400">Importo (EUR)</Label>
+                          <Input
+                            id={`param-extra-importo-${idx}`}
+                            type="number"
+                            step="1"
+                            value={item.importo}
+                            onChange={(e) => {
+                              const next = [...params.stipendio.mensilitaExtra];
+                              next[idx] = { ...next[idx], importo: parseFloat(e.target.value) || 0 };
+                              setParams((p) => ({ ...p, stipendio: { ...p.stipendio, mensilitaExtra: next } }));
+                            }}
+                            className="h-9 bg-slate-50 border-none rounded-xl text-xs font-black mt-0.5"
+                          />
+                        </div>
+
+                        {isRecurring ? (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <div>
+                              <Label className="text-[9px] font-black uppercase text-slate-400">Giorno</Label>
+                              <Input
+                                id={`param-extra-giorno-${idx}`}
+                                type="number"
+                                min="1"
+                                max="31"
+                                value={derivedDay}
+                                onChange={(e) => {
+                                  const next = [...params.stipendio.mensilitaExtra];
+                                  next[idx] = {
+                                    ...next[idx],
+                                    giorno: Math.min(31, Math.max(1, parseInt(e.target.value, 10) || 1)),
+                                  };
+                                  setParams((p) => ({ ...p, stipendio: { ...p.stipendio, mensilitaExtra: next } }));
+                                }}
+                                className="h-9 bg-slate-50 border-none rounded-xl text-xs font-bold mt-0.5"
+                              />
+                            </div>
+                            <div>
+                              <Label className="text-[9px] font-black uppercase text-slate-400">Mese</Label>
+                              <Input
+                                id={`param-extra-mese-${idx}`}
+                                type="number"
+                                min="1"
+                                max="12"
+                                value={derivedMonth}
+                                onChange={(e) => {
+                                  const next = [...params.stipendio.mensilitaExtra];
+                                  next[idx] = {
+                                    ...next[idx],
+                                    mese: Math.min(12, Math.max(1, parseInt(e.target.value, 10) || 1)),
+                                  };
+                                  setParams((p) => ({ ...p, stipendio: { ...p.stipendio, mensilitaExtra: next } }));
+                                }}
+                                className="h-9 bg-slate-50 border-none rounded-xl text-xs font-bold mt-0.5"
+                              />
+                            </div>
+                          </div>
+                        ) : (
+                          <div>
+                            <Label className="text-[9px] font-black uppercase text-slate-400">Data</Label>
+                            <Input
+                              id={`param-extra-data-${idx}`}
+                              type="date"
+                              value={item.data}
+                              onChange={(e) => {
+                                const next = [...params.stipendio.mensilitaExtra];
+                                next[idx] = { ...next[idx], data: e.target.value };
+                                setParams((p) => ({ ...p, stipendio: { ...p.stipendio, mensilitaExtra: next } }));
+                              }}
+                              className="h-9 bg-slate-50 border-none rounded-xl text-xs font-bold mt-0.5"
+                            />
+                          </div>
+                        )}
+
+                        <div>
+                          <Label className="text-[9px] font-black uppercase text-slate-400">Al deposito (EUR)</Label>
+                          <Input
+                            id={`param-extra-deposito-${idx}`}
+                            type="number"
+                            step="1"
+                            value={item.quotaDeposito}
+                            onChange={(e) => {
+                              const next = [...params.stipendio.mensilitaExtra];
+                              next[idx] = { ...next[idx], quotaDeposito: parseFloat(e.target.value) || 0 };
+                              setParams((p) => ({ ...p, stipendio: { ...p.stipendio, mensilitaExtra: next } }));
+                            }}
+                            className="h-9 bg-slate-50 border-none rounded-xl text-xs font-black mt-0.5"
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-[9px] font-black uppercase text-slate-400">Regali/sfizi (EUR)</Label>
+                          <Input
+                            id={`param-extra-regali-${idx}`}
+                            type="number"
+                            step="1"
+                            value={item.quotaRegaliSfizi}
+                            onChange={(e) => {
+                              const next = [...params.stipendio.mensilitaExtra];
+                              next[idx] = { ...next[idx], quotaRegaliSfizi: parseFloat(e.target.value) || 0 };
+                              setParams((p) => ({ ...p, stipendio: { ...p.stipendio, mensilitaExtra: next } }));
+                            }}
+                            className="h-9 bg-slate-50 border-none rounded-xl text-xs font-black mt-0.5"
+                          />
+                        </div>
                       </div>
-                      <div>
-                        <Label className="text-[9px] font-black uppercase text-slate-400">Data</Label>
+                      <div className="flex items-center gap-2">
                         <Input
-                          id={`param-extra-data-${idx}`}
-                          type="date"
-                          value={item.data}
+                          placeholder="Nota libera..."
+                          value={item.nota || ""}
                           onChange={(e) => {
                             const next = [...params.stipendio.mensilitaExtra];
-                            next[idx] = { ...next[idx], data: e.target.value };
+                            next[idx] = { ...next[idx], nota: e.target.value };
                             setParams((p) => ({ ...p, stipendio: { ...p.stipendio, mensilitaExtra: next } }));
                           }}
-                          className="h-9 bg-slate-50 border-none rounded-xl text-xs font-bold mt-0.5"
+                          className="h-8 bg-slate-50 border-none rounded-xl text-[11px]"
                         />
-                      </div>
-                      <div>
-                        <Label className="text-[9px] font-black uppercase text-slate-400">Al deposito (EUR)</Label>
-                        <Input
-                          id={`param-extra-deposito-${idx}`}
-                          type="number"
-                          step="1"
-                          value={item.quotaDeposito}
-                          onChange={(e) => {
-                            const next = [...params.stipendio.mensilitaExtra];
-                            next[idx] = { ...next[idx], quotaDeposito: parseFloat(e.target.value) || 0 };
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            const next = params.stipendio.mensilitaExtra.filter((_, i) => i !== idx);
                             setParams((p) => ({ ...p, stipendio: { ...p.stipendio, mensilitaExtra: next } }));
                           }}
-                          className="h-9 bg-slate-50 border-none rounded-xl text-xs font-black mt-0.5"
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-[9px] font-black uppercase text-slate-400">Regali/sfizi (EUR)</Label>
-                        <Input
-                          id={`param-extra-regali-${idx}`}
-                          type="number"
-                          step="1"
-                          value={item.quotaRegaliSfizi}
-                          onChange={(e) => {
-                            const next = [...params.stipendio.mensilitaExtra];
-                            next[idx] = { ...next[idx], quotaRegaliSfizi: parseFloat(e.target.value) || 0 };
-                            setParams((p) => ({ ...p, stipendio: { ...p.stipendio, mensilitaExtra: next } }));
-                          }}
-                          className="h-9 bg-slate-50 border-none rounded-xl text-xs font-black mt-0.5"
-                        />
+                          className="text-rose-500 hover:bg-rose-50 rounded-xl h-8 px-2"
+                        >
+                          <Trash2 size={14} />
+                        </Button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Input
-                        placeholder="Nota libera..."
-                        value={item.nota || ""}
-                        onChange={(e) => {
-                          const next = [...params.stipendio.mensilitaExtra];
-                          next[idx] = { ...next[idx], nota: e.target.value };
-                          setParams((p) => ({ ...p, stipendio: { ...p.stipendio, mensilitaExtra: next } }));
-                        }}
-                        className="h-8 bg-slate-50 border-none rounded-xl text-[11px]"
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          const next = params.stipendio.mensilitaExtra.filter((_, i) => i !== idx);
-                          setParams((p) => ({ ...p, stipendio: { ...p.stipendio, mensilitaExtra: next } }));
-                        }}
-                        className="text-rose-500 hover:bg-rose-50 rounded-xl h-8 px-2"
-                      >
-                        <Trash2 size={14} />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </CardContent>
         </Card>
       )}
 
-      {/* ================================================================= */}
-      {/* GRUPPO 2: RISPARMIO                                               */}
-      {/* ================================================================= */}
+      {/* GRUPPO 2: RISPARMIO */}
       {activeGroup === "risparmio" && (
         <Card className="border-none shadow-xl rounded-[2.5rem] bg-white">
           <CardHeader className="pb-2">
@@ -417,7 +505,6 @@ export default function ImpostazioniParametri({ user }) {
               onReset={() => resetField("risparmio", "pacMensileTotale")}
             />
 
-            {/* RIPARTIZIONE PAC CON DECORRENZA */}
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-3">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <p className="text-xs font-black uppercase text-slate-800">
@@ -622,9 +709,7 @@ export default function ImpostazioniParametri({ user }) {
         </Card>
       )}
 
-      {/* ================================================================= */}
-      {/* GRUPPO 3: BUDGET                                                  */}
-      {/* ================================================================= */}
+      {/* GRUPPO 3: BUDGET */}
       {activeGroup === "budget" && (
         <Card className="border-none shadow-xl rounded-[2.5rem] bg-white">
           <CardHeader className="pb-2">
@@ -633,7 +718,6 @@ export default function ImpostazioniParametri({ user }) {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            {/* BUDGET MENSILE LIBERO CALCOLATO O FORZATO */}
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <div>
@@ -725,7 +809,6 @@ export default function ImpostazioniParametri({ user }) {
               onReset={() => resetField("budget", "checkinGiornoOra")}
             />
 
-            {/* BUSTE EXTRA */}
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-3">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <p className="text-xs font-black uppercase text-slate-800">
@@ -847,9 +930,7 @@ export default function ImpostazioniParametri({ user }) {
         </Card>
       )}
 
-      {/* ================================================================= */}
-      {/* GRUPPO 4: FERIE E PERMESSI                                        */}
-      {/* ================================================================= */}
+      {/* GRUPPO 4: FERIE E PERMESSI */}
       {activeGroup === "ferie" && (
         <Card className="border-none shadow-xl rounded-[2.5rem] bg-white">
           <CardHeader className="pb-2 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
@@ -972,7 +1053,6 @@ export default function ImpostazioniParametri({ user }) {
               />
             </div>
 
-            {/* SCADENZE PER CATEGORIA */}
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-3">
               <div className="flex justify-between items-center">
                 <p className="text-xs font-black uppercase text-slate-800">
@@ -1035,9 +1115,7 @@ export default function ImpostazioniParametri({ user }) {
         </Card>
       )}
 
-      {/* ================================================================= */}
-      {/* GRUPPO 5: ORARIO DI LAVORO E FESTIVITÀ                            */}
-      {/* ================================================================= */}
+      {/* GRUPPO 5: ORARIO DI LAVORO E FESTIVITÀ */}
       {activeGroup === "orario" && (
         <Card className="border-none shadow-xl rounded-[2.5rem] bg-white">
           <CardHeader className="pb-2">
@@ -1097,7 +1175,6 @@ export default function ImpostazioniParametri({ user }) {
               />
             </div>
 
-            {/* REGOLA ARROTONDAMENTO */}
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap justify-between items-center gap-3">
               <label className="flex items-center gap-2.5 cursor-pointer">
                 <input
@@ -1129,7 +1206,6 @@ export default function ImpostazioniParametri({ user }) {
               </Button>
             </div>
 
-            {/* FESTIVITÀ E CHIUSURE PER ANNO */}
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-3">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <div className="flex items-center gap-2">
@@ -1261,9 +1337,7 @@ export default function ImpostazioniParametri({ user }) {
         </Card>
       )}
 
-      {/* ================================================================= */}
-      {/* GRUPPO 6: BANCA ORE                                               */}
-      {/* ================================================================= */}
+      {/* GRUPPO 6: BANCA ORE */}
       {activeGroup === "bancaOre" && (
         <Card className="border-none shadow-xl rounded-[2.5rem] bg-white">
           <CardHeader className="pb-2">
@@ -1291,7 +1365,6 @@ export default function ImpostazioniParametri({ user }) {
               onReset={() => resetField("bancaOre", "durataLotti")}
             />
 
-            {/* ORDINE CONSUMO LOTTI */}
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
               <div className="flex flex-wrap justify-between items-center gap-2">
                 <Label htmlFor="param-banca-ore-ordine" className="text-xs font-black uppercase text-slate-900">
@@ -1369,7 +1442,15 @@ function ParamRow({
         </Button>
       </div>
 
-      <div className={`grid grid-cols-1 ${showDecorrenza && param?.valorePrecedente !== undefined ? "sm:grid-cols-4" : showDecorrenza ? "sm:grid-cols-3" : "sm:grid-cols-2"} gap-2`}>
+      <div
+        className={`grid grid-cols-1 ${
+          showDecorrenza && param?.valorePrecedente !== undefined
+            ? "sm:grid-cols-4"
+            : showDecorrenza
+            ? "sm:grid-cols-3"
+            : "sm:grid-cols-2"
+        } gap-2`}
+      >
         <div>
           <Label className="text-[9px] font-black uppercase text-slate-400">
             Valore ({param?.unita || ""})
@@ -1448,5 +1529,3 @@ function ParamRow({
     </div>
   );
 }
-
-

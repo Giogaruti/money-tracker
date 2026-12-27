@@ -1,14 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { userQuery, userConfigDoc, userCheckinDocId } from "../utils/userScope";
+import { userQuery } from "../utils/userScope";
 import { db } from '../firebase/config';
 import {
   collection,
   addDoc,
   updateDoc,
-  deleteDoc,
   doc,
   onSnapshot,
-  query,
   Timestamp,
 } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
@@ -38,8 +36,8 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { getAuthorName, resolveAuthorDisplay } from '../utils/authUser';
-import { formatCurrency, getTransactionTipo } from '../utils/financeUtils';
 import { STEP4_SCHEMA_VERSION } from '../utils/migrationStep4';
+import { getPacTransferTotals } from '../utils/pianoUtils';
 import LastUpdatedBar from './LastUpdatedBar';
 
 function getTodayIso() {
@@ -68,7 +66,7 @@ export default function Patrimonio({ transactions = [] }) {
   });
   const [isCreateOpen, setIsCreateOpen] = useState(false);
 
-  // Dialog istantanea "Saldo reale dichiarato"
+  // Dialog istantanea "Saldo reale dichiarato" / "Valore di mercato dichiarato"
   const [snapshotTarget, setSnapshotTarget] = useState(null);
   const [snapshotAmount, setSnapshotAmount] = useState('');
   const [snapshotDate, setSnapshotDate] = useState(getTodayIso());
@@ -117,8 +115,9 @@ export default function Patrimonio({ transactions = [] }) {
             id: `snap_${Date.now()}`,
             amount: parsedVal,
             date: newAcc.dataSaldo || getTodayIso(),
-            nota: 'Saldo iniziale dichiarato',
-            creato_da: user.uid, autore_nome: author,
+            nota: newAcc.tipo === 'PAC' ? 'Valore di mercato iniziale dichiarato' : 'Saldo iniziale dichiarato',
+            creato_da: user.uid,
+            autore_nome: author,
             createdAt: now,
           },
         ]
@@ -134,7 +133,8 @@ export default function Patrimonio({ transactions = [] }) {
           : 0,
       saldi_reali: initialSnapshots,
       userId: user.uid,
-      creato_da: user.uid, autore_nome: author,
+      creato_da: user.uid,
+      autore_nome: author,
       createdAt: now,
       updatedAt: now,
     });
@@ -150,7 +150,7 @@ export default function Patrimonio({ transactions = [] }) {
     setIsCreateOpen(false);
   };
 
-  // Salva una nuova istantanea "Saldo reale dichiarato"
+  // Salva una nuova istantanea "Saldo reale dichiarato" / "Valore di mercato dichiarato"
   const openSnapshotDialog = (acc) => {
     const latest = getSortedSnapshots(acc)[0];
     setSnapshotTarget(acc);
@@ -181,13 +181,15 @@ export default function Patrimonio({ transactions = [] }) {
       amount: parsed,
       date: snapshotDate || getTodayIso(),
       nota: snapshotNote.trim(),
-      creato_da: user.uid, autore_nome: author,
+      creato_da: user.uid,
+      autore_nome: author,
       createdAt: now,
     };
 
     await updateDoc(doc(db, "pacs", snapshotTarget.id), {
       saldi_reali: [newSnap, ...existing],
-      creato_da: user.uid, autore_nome: author,
+      creato_da: user.uid,
+      autore_nome: author,
       updatedAt: now,
     });
 
@@ -206,7 +208,8 @@ export default function Patrimonio({ transactions = [] }) {
 
     await updateDoc(doc(db, "pacs", acc.id), {
       saldi_reali: filtered,
-      creato_da: user.uid, autore_nome: author,
+      creato_da: user.uid,
+      autore_nome: author,
       updatedAt: now,
     });
     toast.success("Istantanea eliminata");
@@ -232,7 +235,8 @@ export default function Patrimonio({ transactions = [] }) {
       rimborsa_movimento: null,
       nota: 'Trasferimento registrato dalla sezione Conti',
       userId: user.uid,
-      creato_da: user.uid, autore_nome: getAuthorName(user),
+      creato_da: user.uid,
+      autore_nome: getAuthorName(user),
       createdAt: now,
       updatedAt: now,
       schemaVersion: STEP4_SCHEMA_VERSION,
@@ -250,35 +254,26 @@ export default function Patrimonio({ transactions = [] }) {
     setActivePlan(null);
   };
 
-  // Calcola separatamente:
-  // 1) Ultimo saldo reale dichiarato (istantanea manuale)
-  // 2) Totale versato via trasferimenti (solo per i PAC/ETF, tenuto separato dal valore di mercato)
   const getAccountMetrics = (acc) => {
     const snapshots = getSortedSnapshots(acc);
     const latestSnap = snapshots[0] || null;
     const isPac = acc.tipo === 'PAC';
 
-    const linkedTransfers = transactions.filter((t) => {
-      const isTransfer =
-        getTransactionTipo(t) === 'trasferimento' ||
-        t.type === 'saving' ||
-        t.type === 'withdrawal';
-      if (!isTransfer) return false;
-      const lbl = (t.label || '').toLowerCase();
-      const nome = (acc.nome || '').toLowerCase();
-      return nome && lbl.includes(nome);
-    });
+    const pacTransferInfo = isPac
+      ? getPacTransferTotals(transactions, accounts, { account: acc })
+      : { netTransfers: 0, count: 0 };
 
-    const netTransfers = linkedTransfers.reduce((sum, t) => {
-      const amt = Number(t.amount || 0);
-      const isOut =
-        t.type === 'withdrawal' ||
-        (t.label || '').toLowerCase().startsWith('prelievo');
-      return sum + (isOut ? -amt : amt);
-    }, 0);
+    const declaredBase =
+      acc.capitaleBase !== undefined && acc.capitaleBase !== null && acc.capitaleBase !== ''
+        ? Number(acc.capitaleBase)
+        : null;
 
     const totaleVersatoPac = isPac
-      ? Number(acc.capitaleIniziale || 0) + netTransfers
+      ? pacTransferInfo.count > 0
+        ? pacTransferInfo.netTransfers
+        : declaredBase !== null && Number.isFinite(declaredBase)
+        ? declaredBase
+        : Number(acc.capitaleIniziale || 0)
       : null;
 
     const declaredValue = latestSnap ? Number(latestSnap.amount) : null;
@@ -294,11 +289,10 @@ export default function Patrimonio({ transactions = [] }) {
       declaredValue,
       totaleVersatoPac,
       marketDelta,
-      transfersCount: linkedTransfers.length,
+      transfersCount: pacTransferInfo.count,
     };
   };
 
-  // Totale complessivo dei soli saldi reali dichiarati
   const totalDeclared = useMemo(() => {
     return accounts.reduce((sum, acc) => {
       const latest = getSortedSnapshots(acc)[0];
@@ -310,6 +304,18 @@ export default function Patrimonio({ transactions = [] }) {
     () => accounts.filter((a) => getSortedSnapshots(a).length > 0).length,
     [accounts]
   );
+
+  const pacSummary = useMemo(() => {
+    const pacs = accounts.filter((a) => a.tipo === 'PAC');
+    if (pacs.length === 0) return null;
+    const totalTransfers = getPacTransferTotals(transactions, pacs).netTransfers;
+    const totalMarket = pacs.reduce((sum, acc) => {
+      const latest = getSortedSnapshots(acc)[0];
+      return sum + (latest ? Number(latest.amount || 0) : 0);
+    }, 0);
+    const hasAnyMarket = pacs.some((acc) => getSortedSnapshots(acc).length > 0);
+    return { count: pacs.length, totalTransfers, totalMarket, hasAnyMarket };
+  }, [accounts, transactions]);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-700 pb-20 px-2">
@@ -433,6 +439,28 @@ export default function Patrimonio({ transactions = [] }) {
               </p>
             </div>
           </div>
+
+          {pacSummary && (
+            <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10 text-xs space-y-1">
+              <p className="text-[10px] font-black uppercase tracking-widest text-blue-300">
+                Riepilogo PAC ({pacSummary.count})
+              </p>
+              <p className="text-slate-200 font-bold">
+                Versamenti storici:{" "}
+                <strong className="text-white">
+                  € {pacSummary.totalTransfers.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </strong>
+              </p>
+              <p className="text-slate-200 font-bold">
+                Valore mercato dichiarato:{" "}
+                <strong className="text-emerald-400">
+                  {pacSummary.hasAnyMarket
+                    ? `€ ${pacSummary.totalMarket.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                    : "Non dichiarato"}
+                </strong>
+              </p>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -642,7 +670,6 @@ export default function Patrimonio({ transactions = [] }) {
               </CardHeader>
 
               <CardContent className="space-y-4">
-                {/* SALDO REALE DICHIARATO / VALORE DI MERCATO */}
                 <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100">
                   <div className="flex justify-between items-start">
                     <div>
@@ -678,12 +705,11 @@ export default function Patrimonio({ transactions = [] }) {
                   )}
                 </div>
 
-                {/* SOLO PER PAC / ETF: VERSAMENTI SEPARATI DAL VALORE DI MERCATO */}
                 {m.isPac && (
                   <div className="p-3.5 rounded-2xl bg-blue-50/60 border border-blue-100 space-y-2">
                     <div className="flex justify-between items-center text-xs">
                       <span className="text-[10px] font-black uppercase text-blue-800">
-                        Versamenti PAC (trasferimenti)
+                        Versamenti PAC ({m.transfersCount > 0 ? 'storico trasferimenti' : 'base dichiarata'})
                       </span>
                       <span className="font-black text-slate-900">
                         € {Number(m.totaleVersatoPac || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -710,7 +736,6 @@ export default function Patrimonio({ transactions = [] }) {
                   </div>
                 )}
 
-                {/* PULSANTI TRASFERIMENTO (VERSA / PRELEVA) */}
                 <div className="flex gap-2.5 pt-1">
                   <Button
                     type="button"
@@ -743,4 +768,3 @@ export default function Patrimonio({ transactions = [] }) {
     </div>
   );
 }
-
