@@ -18,7 +18,6 @@ import {
   getAllSectionsList,
 } from './utils/sectionsConfig';
 import { SectionIcon } from './components/BrandIcons';
-import { getAnimationsPref, applyAnimationsPref } from './utils/animationsPref';
 import Logo from './components/Logo';
 
 // Componenti shadcn
@@ -112,7 +111,6 @@ export default function App() {
 
   useEffect(() => {
     applyBrandToDocument(brand);
-    applyAnimationsPref(getAnimationsPref());
   }, [brand]);
 
   useEffect(() => {
@@ -799,5 +797,4 @@ function LoginScreen({ brand }) {
     </div>
   );
 }
-
 
