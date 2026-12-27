@@ -40,10 +40,14 @@ import {
   ArrowUp,
   ArrowDown,
   Database,
-  GitMerge,
 } from "lucide-react";
 import { getAuthorName } from "../utils/authUser";
 import { getSectionName } from "../utils/sectionsConfig";
+import {
+  getTripLinkedTransactions,
+  isTransactionLinkedToTrip,
+  relinkTripExpensesWithBackup,
+} from "../utils/tripsUnifiedUtils";
 import {
   formatCurrency,
   getTransactionTipo,
@@ -51,11 +55,6 @@ import {
   getNetExpenseAmount,
 } from "../utils/financeUtils";
 import { getProjectionMonthsList } from "../utils/pianoUtils";
-import {
-  findTripMergeProposals,
-  mergeTwoTripsWithBackup,
-  rollbackTripMergeFromBackup,
-} from "../utils/tripsUnifiedUtils";
 import {
   DEFAULT_TRIP_STATUSES,
   loadOrInitTripStatuses,
@@ -124,12 +123,6 @@ export default function Vacanze({ transactions = [], settings = null, appParams 
   const [newStatusLabel, setNewStatusLabel] = useState("");
   const [savingStatuses, setSavingStatuses] = useState(false);
 
-  // Dialog fusione viaggi (Passo 26)
-  const [isMergeOpen, setIsMergeOpen] = useState(false);
-  const [mergePrimaryId, setMergePrimaryId] = useState("");
-  const [mergeSecondaryId, setMergeSecondaryId] = useState("");
-  const [merging, setMerging] = useState(false);
-
   // Dialog movimento vacanza
   const [selectedTripForExpense, setSelectedTripForExpense] = useState(null);
   const [isExpenseOpen, setIsExpenseOpen] = useState(false);
@@ -195,47 +188,6 @@ export default function Vacanze({ transactions = [], settings = null, appParams 
     () => sumFutureTripsDeposit(trips, statuses),
     [trips, statuses]
   );
-
-  const mergeProposals = useMemo(
-    () => findTripMergeProposals(trips),
-    [trips]
-  );
-
-  const handleConfirmMerge = async (e) => {
-    if (e && e.preventDefault) e.preventDefault();
-    if (!user) return;
-    const primary = trips.find((t) => t.id === mergePrimaryId);
-    const secondary = trips.find((t) => t.id === mergeSecondaryId);
-    if (!primary || !secondary || primary.id === secondary.id) {
-      toast.error("Seleziona due viaggi diversi da unire.");
-      return;
-    }
-    setMerging(true);
-    try {
-      const res = await mergeTwoTripsWithBackup(db, user, primary, secondary);
-      toast.success(
-        `Unito "${secondary.nome}" in "${primary.nome}" (${res.relinkedCount} spese ricollegate, backup salvato).`
-      );
-      setIsMergeOpen(false);
-      setMergePrimaryId("");
-      setMergeSecondaryId("");
-    } catch (err) {
-      console.error("Errore fusione viaggi:", err);
-      toast.error(err.message || "Errore durante la fusione.");
-    } finally {
-      setMerging(false);
-    }
-  };
-
-  const handleRollbackMerge26 = async () => {
-    if (!user) return;
-    try {
-      await rollbackTripMergeFromBackup(db, user);
-      toast.success("Ripristinata la situazione precedente alla fusione (Passo 26).");
-    } catch (err) {
-      toast.error(err.message || "Nessun backup Passo 26 trovato.");
-    }
-  };
 
   const openCreateDialog = () => {
     setEditingTrip(null);
@@ -412,7 +364,7 @@ export default function Vacanze({ transactions = [], settings = null, appParams 
 
   const renderTripCard = (trip, isArchive = false) => {
     const meta = findTripStatusMeta(trip, statuses);
-    const movs = transactions.filter((t) => t.vacationId === trip.id);
+    const movs = getTripLinkedTransactions(trip, transactions);
     const spent = movs
       .filter((t) => getTransactionTipo(t) === "uscita")
       .reduce((acc, curr) => acc + getNetExpenseAmount(curr, refundsMap), 0);
@@ -574,14 +526,6 @@ export default function Vacanze({ transactions = [], settings = null, appParams 
           <Button
             type="button"
             variant="outline"
-            onClick={() => setIsMergeOpen(true)}
-            className="rounded-xl text-xs font-bold"
-          >
-            <GitMerge size={14} className="mr-1.5" /> Unisci viaggi
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
             onClick={() => {
               setDraftStatuses(statuses);
               setIsStatusesOpen(true);
@@ -595,42 +539,6 @@ export default function Vacanze({ transactions = [], settings = null, appParams 
           </Button>
         </div>
       </header>
-
-      {mergeProposals.length > 0 && (
-        <Card className="border-2 border-amber-300 bg-amber-50 rounded-[2rem] shadow-sm">
-          <CardContent className="p-4 space-y-2.5">
-            <p className="text-xs font-black text-amber-950 flex items-center gap-1.5">
-              <GitMerge size={15} className="text-amber-700" />
-              Possibili viaggi duplicati rilevati ({mergeProposals.length}) — conferma prima di unire
-            </p>
-            {mergeProposals.map((prop) => (
-              <div
-                key={prop.id}
-                className="p-3 rounded-xl bg-white border border-amber-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 text-xs"
-              >
-                <div>
-                  <span className="font-black text-slate-900">"{prop.primary.nome}"</span>
-                  <span className="text-slate-500"> + </span>
-                  <span className="font-black text-slate-900">"{prop.secondary.nome}"</span>
-                  <span className="ml-2 text-amber-700 font-bold">({prop.reason})</span>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => {
-                    setMergePrimaryId(prop.primary.id);
-                    setMergeSecondaryId(prop.secondary.id);
-                    setIsMergeOpen(true);
-                  }}
-                  className="rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black h-8"
-                >
-                  Rivedi e unisci
-                </Button>
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      )}
 
       <div className="flex flex-wrap gap-2 bg-white p-1.5 rounded-2xl border border-slate-100 shadow-sm">
         <button
@@ -1015,77 +923,6 @@ export default function Vacanze({ transactions = [], settings = null, appParams 
               </Button>
             </div>
           </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* DIALOG FUSIONE VIAGGI (PASSO 26) */}
-      <Dialog open={isMergeOpen} onOpenChange={setIsMergeOpen}>
-        <DialogContent className="sm:max-w-[500px] rounded-[2rem] bg-white">
-          <DialogHeader>
-            <DialogTitle className="text-lg font-black flex items-center gap-2">
-              <GitMerge size={18} className="text-blue-600" /> Unisci due viaggi
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
-              Mantiene costo stimato, tetto, date, fonte di pagamento e mese di proiezione del primo viaggio. Spese collegate e allegati vengono uniti da entrambi, le note concatenate e il secondo viaggio eliminato. Viene salvato un backup automatico su Firestore prima di scrivere.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleConfirmMerge} className="space-y-4">
-            <div className="space-y-1">
-              <Label className="text-xs font-black uppercase text-slate-400">
-                1. Viaggio principale (da mantenere)
-              </Label>
-              <select
-                required
-                value={mergePrimaryId}
-                onChange={(e) => setMergePrimaryId(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
-              >
-                <option value="">Seleziona viaggio principale...</option>
-                {trips.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.nome} ({t.dataInizio || "s.d."}) — €{Number(t.costoStimato || 0).toFixed(2)}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs font-black uppercase text-slate-400">
-                2. Viaggio da assorbire ed eliminare
-              </Label>
-              <select
-                required
-                value={mergeSecondaryId}
-                onChange={(e) => setMergeSecondaryId(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold"
-              >
-                <option value="">Seleziona viaggio da assorbire...</option>
-                {trips
-                  .filter((t) => t.id !== mergePrimaryId)
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.nome} ({t.dataInizio || "s.d."}) — €{Number(t.costoStimato || 0).toFixed(2)}
-                    </option>
-                  ))}
-              </select>
-            </div>
-            <div className="flex flex-wrap gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleRollbackMerge26}
-                className="rounded-xl text-xs font-bold text-amber-700"
-              >
-                <RotateCcw size={13} className="mr-1.5" /> Ripristina backup Passo 26
-              </Button>
-              <Button
-                type="submit"
-                disabled={merging || !mergePrimaryId || !mergeSecondaryId}
-                className="ml-auto rounded-xl bg-blue-600 text-white text-xs font-black"
-              >
-                {merging ? "Fusione..." : "Conferma fusione"}
-              </Button>
-            </div>
-          </form>
         </DialogContent>
       </Dialog>
 
